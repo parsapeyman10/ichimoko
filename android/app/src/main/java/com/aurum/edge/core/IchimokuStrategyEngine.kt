@@ -277,6 +277,23 @@ fun BitcoinStrategyModel.driveBookPlaybook(): DriveBookPlaybookSpec = when (this
         specialEdgeAdvantageFa = summaryFa,
     )
 
+    BitcoinStrategyModel.TREND_PULLBACK_CONFIRMATION -> DriveBookPlaybookSpec(
+        strategyId = id,
+        bookFileTitle = "فرضیهٔ آزمایشی ادامهٔ روند پس از پولبک",
+        authorAndEdition = authorRefFa,
+        ichimokuSettingsFa = "سیگنال بیس ایچیموکو در سه تایم‌فریم؛ فقط کندل‌های بسته و تازه",
+        auxiliaryIndicatorsFa = "ابر تایم بالاتر و شکست سقف/کف سه کندل قبل پس از یک کندل اصلاحی",
+        entryChecklistStepsFa = listOf(
+            "۱. سیگنال آمادهٔ خرید یا فروش از مدل بیس موجود",
+            "۲. قیمت تایم بالاتر بیرون ابر و هم‌جهت سیگنال",
+            "۳. حداقل یک کندل اصلاحی در سه کندل قبلی",
+            "۴. کلوز کندل هم‌جهت بیرون سقف/کف آن سه کندل؛ کندل‌ها پیوسته و تازه",
+        ),
+        stopLossFormulaFa = "همان پلن و محافظ حد ضرر بیس و مدیریت ریسک برنامه",
+        takeProfitAndExitRulesFa = "همان پلن و محافظ هدف و مدیریت خروج برنامه؛ نتیجه تضمین نیست",
+        specialEdgeAdvantageFa = "فرضیهٔ آزمایشی؛ مزیت آماری یا سوددهی هنوز اثبات نشده است.",
+    )
+
     else -> DriveBookPlaybookSpec(
         strategyId = id,
         bookFileTitle = authorRefFa,
