@@ -558,9 +558,9 @@ class RiskAndCalendarEngineTest {
         assertEquals(15_000L, openTier.tickIntervalMs)
 
         // 5. تنها ۵ مدل باقی مانده‌اند (بیس + چهار تک‌استراتژی) و همگی هم‌زمان روی ۱۵m و ۵m ارزیابی می‌شوند.
-        // هفت مدل: بیس + چهار تک‌استراتژی ایچیموکو + کین + چنگال (دو مدل آخر فقط با انتخاب صریح)
-        assertEquals(7, BitcoinStrategyModel.entries.size)
-        assertEquals(5, BitcoinStrategyModel.neuralLearningModels.size)
+        // هشت مدل: پنج مدل پیش‌فرض و سه مدل نیازمند انتخاب صریح؛ روش جدید در یادگیری شرکت می‌کند.
+        assertEquals(8, BitcoinStrategyModel.entries.size)
+        assertEquals(6, BitcoinStrategyModel.neuralLearningModels.size)
         assertEquals(5, dualReport.reports15mByStrategy.size)
         assertEquals(5, dualReport.reports5mByStrategy.size)
         assertEquals(5, BitcoinStrategyModel.activeStrategyIds.size)
