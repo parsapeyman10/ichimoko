@@ -22,11 +22,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
@@ -69,6 +67,7 @@ fun NeuralBrainScreen(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val pinnedNotes by MasterIchimokuTradingAssistant.pinnedNotes.collectAsStateWithLifecycle()
 
+    var neuralPage by rememberSaveable { mutableStateOf("یادگیری") }
     var assistantSymbol by rememberSaveable { mutableStateOf(V1Universe.allSymbols.first()) }
     var assistantTfLabel by rememberSaveable { mutableStateOf(Interval.M15.label) }
 
@@ -127,7 +126,13 @@ fun NeuralBrainScreen(
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("🧠 خروجی مدیریت و پایش", color = AurumColors.Gold, fontWeight = FontWeight.SemiBold)
             Text("معاملات آموخته‌شده: ${neuralState.totalLearnedTrades} · گیت عصبی: ${if (neuralState.isGateActive) "فعال" else "غیرفعال"}", color = AurumColors.TextPrimary, fontSize = 11.sp)
-            Text(neuralState.gatePolicySummaryFa, color = AurumColors.TextSecondary, fontSize = 11.sp)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("اجازهٔ منع ورود خودکار توسط شبکه", modifier = Modifier.weight(1f), color = AurumColors.TextPrimary, fontSize = 11.sp)
+                Switch(checked = neuralState.gateUserActivationEnabled,
+                    onCheckedChange = { viewModel.setNeuralGateUserActivation(it) })
+            }
+            Text("یادگیری مستقل است؛ ورود دستی و روش‌های مستثنا تحت این گیت نیستند. گیت ممکن است فرصت سودده را هم رد کند.", color = AurumColors.TextSecondary, fontSize = 10.sp)
+            Text(neuralState.gatePolicySummaryFa, color = AurumColors.TextSecondary, fontSize = 10.sp)
             Text("ریسک محاسبه‌شدهٔ معاملهٔ بعدی: ${String.format(Locale.US, "%.2f", riskNow)} دلار؛ فرمول مستقل از گیت عصبی است.", color = AurumColors.TextSecondary, fontSize = 11.sp)
             Text("نرخ برد: $rateText · ${rateReview.wins} برد، ${rateReview.losses} باخت، ${rateReview.flat} سربه‌سر · خالص ${String.format(Locale.US, "%+.2f", rateReview.netUsd)} دلار", color = AurumColors.TextPrimary, fontSize = 11.sp)
             Text(when {
@@ -138,12 +143,33 @@ fun NeuralBrainScreen(
             Text("معاملات باز و بک‌تست و سربه‌سر در نرخ برد شمارش نمی‌شوند؛ این آمار ژورنال، اثبات اثر گیت عصبی نیست.", color = AurumColors.TextSecondary, fontSize = 10.sp)
         }
 
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            listOf(listOf("یادگیری", "دستیار"), listOf("تحلیل پیشرفته", "خروجی")).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    row.forEach { label ->
+                        OutlinedButton(onClick = { neuralPage = label }, modifier = Modifier.weight(1f)) {
+                            Text(if (neuralPage == label) "✓ $label" else label, fontSize = 11.sp, maxLines = 1)
+                        }
+                    }
+                }
+            }
+            Text(when (neuralPage) {
+                "یادگیری" -> "وضعیت شبکه، یادگیری و درس‌های معاملات"
+                "دستیار" -> "تحلیل نمادها، پیشنهادها و کنترل دستیار"
+                "تحلیل پیشرفته" -> "جزئیات فنی شبکه و تحلیل‌ها"
+                else -> "دریافت و کپی گزارش‌های شبکه"
+            }, color = AurumColors.TextSecondary, fontSize = 10.sp)
+        }
+
+        if (neuralPage == "یادگیری") {
         // 🧠 عمق یادگیری: شبکهٔ ۱۸۰حالتی (فاز × سشن × نوسان × دالان R) از معامله‌های واقعی
         NeuralDepthCard(trades = trades, settings = settings)
 
         // 🧾 «دلیل برد و دلیل باخت»: کدام حالت‌های بازار با برد و کدام‌ها با باخت همراه بوده‌اند.
         TradeOutcomeReasonCard(trades = trades)
 
+        }
+        if (neuralPage == "خروجی") {
         // ── نوار خروجی فوری PDF تمام دیتاهای هوش مصنوعی و رگرسیون پارامترها ──
         Column(
             modifier = Modifier
@@ -232,10 +258,12 @@ fun NeuralBrainScreen(
             )
         }
 
+        }
+        if (neuralPage == "دستیار") {
         // ── معامله‌گر هوشمند: پیش‌بینی شرایط + خودترمیمی + ماتریس برتری (اول از همه) ──
         com.aurum.edge.ui.components.AiTraderDashboardSection(
             viewModel = viewModel,
-            initiallyExpanded = true,
+            initiallyExpanded = false,
         )
 
         // ── پنل «زمان‌بندی سشن و خروج هوشمند» — یادگیری چقدر زودتر بستن ──────────────
@@ -253,6 +281,8 @@ fun NeuralBrainScreen(
             )
         }
 
+        }
+        if (neuralPage == "تحلیل پیشرفته") {
         // ── پنل رگرسیون ماتریسی پارامترها با بهترین متود روز دنیا (Ridge L2 + Huber Robust IRLS + Walk-Forward CV) ──
         SectionCard(
             title = "📐 پنل تحلیل اکتشافی پارامترها",
@@ -616,9 +646,11 @@ fun NeuralBrainScreen(
             }
         }
 
+        }
+        if (neuralPage == "دستیار") {
         // ── ۰. دستیار ترید با بهترین متود ایچیموکو جهان (گوایچی هوسودا + ۹ لایهٔ ساختاری) ──────
         SectionCard(
-            title = "🧭 دستیار ترید با بهترین متود ایچیموکو جهان (هوسودا + پاتل + ۹ لایهٔ ساختاری)",
+            title = "🧭 تحلیل دستیار ایچیموکو",
             onCopy = { viewModel.copyTextToClipboard("دستیار ایچیموکو", buildAssistantCopyText(coachingResult), "📋 توضیحات دستیار ایچیموکو کپی شد") },
             subtitle = "تحلیل ۴ ستون اصیل گوایچی هوسودا (تعادل، امواج I/V/N/P/S، چرخه زمان 9/17/26/33 و اهداف V/N/E/NT) + تله‌متری زنده ۹ لایهٔ ساختاری",
             initiallyExpanded = false,
@@ -896,7 +928,7 @@ fun NeuralBrainScreen(
             }
         }
 
-        SectionCard(title = "🧪 دستیار بهبود: ارزیابی و کنترل", initiallyExpanded = true) {
+        SectionCard(title = "🧪 دستیار بهبود: ارزیابی و کنترل", initiallyExpanded = false) {
             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(assistantEvidence, style = MaterialTheme.typography.bodySmall, color = AurumColors.TextPrimary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -908,9 +940,11 @@ fun NeuralBrainScreen(
             }
         }
 
+        }
+        if (neuralPage == "یادگیری") {
         // ── ۱. کارت وضعیت کلی و بلوغ ۱۰,۰۰۰ معامله + ذخیره/بازخوانی از گوشی ──────
         SectionCard(
-            title = "🧠 مغز شبکه عصبی ترید (FT-Attention + SwiGLU + AdamW)",
+            title = "🧠 وضعیت و ذخیرهٔ شبکه",
             onCopy = { viewModel.copyNeuralBrainSection("brain") },
             subtitle = "سیستم هوش عصبی اختصاصی ترید ایچیموکو: یادگیری الگوهای سودده، تله‌های استاپ‌هانت، بهترین استراتژی هر نماد و سشن‌های طلایی",
             initiallyExpanded = false,
@@ -974,26 +1008,6 @@ fun NeuralBrainScreen(
                         color = if (neuralState.isGateActive) AurumColors.Green else AurumColors.Gold,
                         trackColor = AurumColors.Bg,
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = if (neuralState.gateUserActivationEnabled) "منع پیش‌بینی روشن است؛ خاموش‌کردن با شماست. ورود دستی و روش‌های مستثنا از این گیت عبور می‌کنند." else "منع پیش‌بینی خاموش است؛ شبکه همچنان یاد می‌گیرد و هشدار می‌دهد.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AurumColors.TextSecondary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Switch(
-                            checked = neuralState.gateUserActivationEnabled,
-                            onCheckedChange = { viewModel.setNeuralGateUserActivation(it) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = AurumColors.Green,
-                                checkedTrackColor = AurumColors.Green.copy(alpha = 0.35f),
-                            ),
-                        )
-                    }
                     Text(
                         text = neuralState.gatePolicySummaryFa,
                         style = MaterialTheme.typography.labelSmall,
@@ -1140,6 +1154,8 @@ fun NeuralBrainScreen(
             }
         }
 
+        }
+        if (neuralPage == "تحلیل پیشرفته") {
         // ── ۱-الف. درک زنده وضعیت هر بازار و تشخیص علت وقوع حرکت فعلی (Causal Market Attribution) ──
         SectionCard(
             title = "🌍 درک زندهٔ وضعیت بیت‌کوین و علت حرکت فعلی (Causal Market Attribution)",
@@ -1644,7 +1660,7 @@ fun NeuralBrainScreen(
         }
 
         SectionCard(
-            title = "🧬 تیونینگ اختصاصی تمام ۲۸ ویژگی شبکه عصبی برای هر استراتژی",
+            title = "🧬 جزئیات شبکه برای هر روش",
             onCopy = { viewModel.copyNeuralBrainSection("perstrategy") },
             subtitle = "تنظیم مستقل وزن، ضریب اهمیت و آستانه هر ۲۸ ویژگی یادگرفته‌شده شبکه عصبی + پارامترهای ساختاری مختص هر یک از استراتژی‌های مشمول یادگیری",
             initiallyExpanded = false,
@@ -2162,6 +2178,8 @@ fun NeuralBrainScreen(
             }
         }
 
+        }
+        if (neuralPage == "یادگیری") {
         // ── ۱-د. هیچ کارت سشنی نمایش داده نمی‌شود؛ یادگیری ساعت‌محور نیست ────────────
         // کاربر خواست زمان‌بندی سشن‌ها اصلاً در یادگیری نباشد. تنها بازدارندهٔ زمانی که می‌ماند
         // «بازار بسته» است و در کارت ایمنی ورود نشان داده می‌شود.
@@ -2193,6 +2211,8 @@ fun NeuralBrainScreen(
             }
         }
 
+        }
+        if (neuralPage == "تحلیل پیشرفته") {
         // ── ۳. وضعیت یادگیری به تفکیک ۴ دسته بازار (رمزارز، طلا/نقره، فارکس، شاخص) ──
         SectionCard(
             title = "📊 دانش شبکه به تفکیک ۴ دسته بازار (Crypto / Gold-Silver / Forex / Dow)",
@@ -2452,6 +2472,8 @@ fun NeuralBrainScreen(
             }
         }
 
+        }
+        if (neuralPage == "یادگیری") {
         // ── ۷. دفترچه درس‌های اخیر که شبکه از تک‌تک معاملات یاد گرفته است ─────────
         SectionCard(
             title = "📖 تاریخچه درس‌های استخراج‌شده از معاملات (${neuralState.recentLessons.size} درس اخیر)",
@@ -2510,6 +2532,7 @@ fun NeuralBrainScreen(
             }
         }
 
+        }
         // گالری تصویری در این صفحه وجود ندارد.
     }
 }
