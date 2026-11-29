@@ -181,6 +181,9 @@ fun SettingsScreen(
                 authorRefFa = m.authorRefFa,
                 summaryFa = m.summaryFa,
                 isCustom = false,
+                isTemporarilyDisabled = m.isTemporarilyDisabled,
+                requiresExplicitOptIn = m.requiresExplicitOptIn,
+                neuralLearningEnabled = m.neuralLearningEnabled,
             )
         }
         val customs = settings.customStrategies.map { c ->
