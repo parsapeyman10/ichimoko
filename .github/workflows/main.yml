@@ -735,7 +735,7 @@ jobs:
       # while a newer APK exists. Refreshing it from the sidecar that was just verified keeps the
       # repository and the release in agreement without a manual follow-up commit.
       - name: Keep the default-branch manifest on the newest release
-        if: steps.guard.outputs.ready == 'true' && steps.publish.outcome == 'success' && steps.collect.outputs.tag != ''
+        if: always() && steps.guard.outputs.ready == 'true' && steps.publish.outcome == 'success' && steps.collect.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.collect.outputs.tag }}
@@ -753,6 +753,12 @@ jobs:
             exit 0
           fi
           echo "::notice title=Published APK fingerprint::$(python3 -c "import json;d=json.load(open('$MANIFEST'));print('sha256='+str(d.get('sha256'))+' size='+str(d.get('sizeBytes'))+' code='+str(d.get('versionCode')))")"
+          # Never replace newer metadata after another workflow has published a later release.
+          LATEST_TAG="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          if [[ "$LATEST_TAG" != "$TAG" ]]; then
+            echo "::warning title=Manifest not updated::Latest release could not be confirmed as $TAG (reported: ${LATEST_TAG:-unknown}); leaving existing manifest untouched."
+            exit 0
+          fi
           TARGET_BRANCH="$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)"
           CURRENT_SHA="$(gh api "repos/$GITHUB_REPOSITORY/contents/update/aurum-edge.json?ref=$TARGET_BRANCH" --jq .sha 2>/dev/null || true)"
           CONTENT="$(base64 -w0 "$MANIFEST")"
