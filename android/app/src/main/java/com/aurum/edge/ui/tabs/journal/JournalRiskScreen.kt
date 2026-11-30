@@ -2375,6 +2375,12 @@ private fun AutoMonitoredOpenTradesCard(
                             onOpenChart = { onOpenChart(trade.symbol) },
                         )
 
+                        Text(
+                            text = com.aurum.edge.core.EntryTimingEvidence.describe(trade),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AurumColors.TextSecondary,
+                        )
+
                         // ── سنجش تکنیکال ۱ ساعته و ۴ ساعتهٔ لحظهٔ ورود (کادر جدا و همیشه دیده‌شدنی) ──
                         Column(
                             modifier = Modifier

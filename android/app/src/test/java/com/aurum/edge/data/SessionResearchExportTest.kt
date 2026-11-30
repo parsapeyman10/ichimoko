@@ -49,6 +49,7 @@ class SessionResearchExportTest {
             val csv = read("journal_trades.csv")
             assertTrue(csv.contains("2023-11-14T22:13:20Z"))
             assertTrue(csv.contains("\"signal_bar_time_ms\""))
+            assertTrue(csv.contains("\"entry_after_signal_close_ms\""))
             assertTrue(csv.contains("\"2.0\""))
             assertFalse(read("strategy_experiment_report.json").contains("secret-api-key"))
             assertFalse(read("manifest.json").contains("secret-api-key"))
