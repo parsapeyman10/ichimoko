@@ -558,9 +558,9 @@ class RiskAndCalendarEngineTest {
         assertEquals(15_000L, openTier.tickIntervalMs)
 
         // 5. تنها ۵ مدل باقی مانده‌اند (بیس + چهار تک‌استراتژی) و همگی هم‌زمان روی ۱۵m و ۵m ارزیابی می‌شوند.
-        // هفت مدل: بیس + چهار تک‌استراتژی ایچیموکو + کین + چنگال (دو مدل آخر فقط با انتخاب صریح)
-        assertEquals(7, BitcoinStrategyModel.entries.size)
-        assertEquals(5, BitcoinStrategyModel.neuralLearningModels.size)
+        // هشت مدل: پنج مدل پیش‌فرض و سه مدل نیازمند انتخاب صریح؛ روش جدید در یادگیری شرکت می‌کند.
+        assertEquals(8, BitcoinStrategyModel.entries.size)
+        assertEquals(6, BitcoinStrategyModel.neuralLearningModels.size)
         assertEquals(5, dualReport.reports15mByStrategy.size)
         assertEquals(5, dualReport.reports5mByStrategy.size)
         assertEquals(5, BitcoinStrategyModel.activeStrategyIds.size)
@@ -1018,7 +1018,7 @@ class RiskAndCalendarEngineTest {
 
         // Verify Trading-Focused Neural Engine analytics & MasterIchimokuTradingAssistant improvement notes
         val summaryAfter = neuralEngine.state.value
-        assertEquals(5, summaryAfter.strategyEdgeMatrix.size)
+        assertEquals(BitcoinStrategyModel.neuralLearningModels.size, summaryAfter.strategyEdgeMatrix.size)
         // زمان‌بندی سشن‌ها از یادگیری حذف شد: هیچ لبهٔ سشنی ساخته نمی‌شود (تنها وظیفهٔ زمانی،
         // جلوگیری از نگه‌داشتن معامله در بازار بسته است که در EntrySafetyGate/MarketHours است).
         assertTrue(summaryAfter.sessionEdges.isEmpty())
@@ -1122,7 +1122,7 @@ class RiskAndCalendarEngineTest {
         // 1. Unified Drive R:R method is identical to Base Ichimoku (baseOptimalRr = 2.25, same structural SL/TP & R:R formula)
         assertEquals(2.25, BitcoinStrategyModel.BASE_ICHIMOKU.baseOptimalRr, 1e-6)
         // 2. All 24 learned neural features (0..23) are tunable specifically per strategy
-        assertEquals(5, tunedParams.perStrategyProfiles.size)
+        assertEquals(BitcoinStrategyModel.neuralLearningModels.size, tunedParams.perStrategyProfiles.size)
         BitcoinStrategyModel.neuralLearningModels.forEach { stratModel ->
             val prof = tunedParams.perStrategyProfiles[stratModel.id]
             assertNotNull("Missing profile for ${stratModel.id}", prof)
@@ -1148,7 +1148,7 @@ class RiskAndCalendarEngineTest {
         assertEquals(1.55, tunedStratParams.maxKijunExtensionAtr, 1e-4)
 
         val appliedCfg = neuralEngineV3919.applyAutoTunedParametersToConfig(BaseStrategyConfig())
-        assertEquals(5, appliedCfg.perStrategyOverrides.size)
+        assertEquals(BitcoinStrategyModel.neuralLearningModels.size, appliedCfg.perStrategyOverrides.size)
         val driveEffectiveCfg = appliedCfg.resolveForStrategy(BitcoinStrategyModel.BASE_ICHIMOKU.id)
         assertEquals(2.10, driveEffectiveCfg.minRiskReward, 1e-4)
         assertEquals(1.55, driveEffectiveCfg.maxKijunExtensionAtr, 1e-4)

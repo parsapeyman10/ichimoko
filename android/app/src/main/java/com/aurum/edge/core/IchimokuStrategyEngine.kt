@@ -99,6 +99,17 @@ enum class BitcoinStrategyModel(
         baseOptimalRr = 2.00,
     ),
 
+    // Hypothesis only; explicit opt-in is required and existing strategies are unchanged.
+    TREND_PULLBACK_CONFIRMATION(
+        id = "TREND_PULLBACK_CONFIRMATION",
+        titleFa = "آزمایشی: ادامهٔ روند پس از پولبک",
+        badgeFa = "آزمایشی · پولبک روند",
+        authorRefFa = "فرضیهٔ پژوهشی Aurum",
+        summaryFa = "ابتدا سیگنال بیس ایچیموکو، هم‌جهتی ابر تایم بالاتر و شکست سقف/کف سه کندل پس از یک کندل اصلاحی؛ فقط کندل بسته. سوددهی اثبات نشده، پیش‌فرض خاموش و قابل آزمایش با بک‌تست.",
+        baseOptimalRr = 2.25,
+        requiresExplicitOptIn = true,
+    ),
+
     // ── ۶. خط میانه و هم‌افزایی فیبوناچی (کین) ──────────────────────────────
     /**
      * این مدل هیچ‌کدام از چهار ستون ایچیموکو را به ارث نمی‌برد؛ یک موتور مستقل هندسی است.
@@ -264,6 +275,23 @@ fun BitcoinStrategyModel.driveBookPlaybook(): DriveBookPlaybookSpec = when (this
         takeProfitAndExitRulesFa = "هدف ۱٫۲۷۲ اکستنشن ساق CD با خروج پله‌ای ۵۰٪ و تریل ۲ ATR؛ " +
             "قفل قرارداد این اپ: R بین ۱٫۵ و ۳٫۰ (کف/سقف گزارش‌شده در چک‌لیست)",
         specialEdgeAdvantageFa = summaryFa,
+    )
+
+    BitcoinStrategyModel.TREND_PULLBACK_CONFIRMATION -> DriveBookPlaybookSpec(
+        strategyId = id,
+        bookFileTitle = "فرضیهٔ آزمایشی ادامهٔ روند پس از پولبک",
+        authorAndEdition = authorRefFa,
+        ichimokuSettingsFa = "سیگنال بیس ایچیموکو در سه تایم‌فریم؛ فقط کندل‌های بسته و تازه",
+        auxiliaryIndicatorsFa = "ابر تایم بالاتر و شکست سقف/کف سه کندل قبل پس از یک کندل اصلاحی",
+        entryChecklistStepsFa = listOf(
+            "۱. سیگنال آمادهٔ خرید یا فروش از مدل بیس موجود",
+            "۲. قیمت تایم بالاتر بیرون ابر و هم‌جهت سیگنال",
+            "۳. حداقل یک کندل اصلاحی در سه کندل قبلی",
+            "۴. کلوز کندل هم‌جهت بیرون سقف/کف آن سه کندل؛ کندل‌ها پیوسته و تازه",
+        ),
+        stopLossFormulaFa = "همان پلن و محافظ حد ضرر بیس و مدیریت ریسک برنامه",
+        takeProfitAndExitRulesFa = "همان پلن و محافظ هدف و مدیریت خروج برنامه؛ نتیجه تضمین نیست",
+        specialEdgeAdvantageFa = "فرضیهٔ آزمایشی؛ مزیت آماری یا سوددهی هنوز اثبات نشده است.",
     )
 
     else -> DriveBookPlaybookSpec(
@@ -3180,6 +3208,45 @@ object IchimokuStrategyEngine {
         val normalizedSymbol = V1Universe.normalize(symbolInput).takeIf { V1Universe.valid(it) } ?: BTC_SYMBOL
         val effectiveId = customIdOverride ?: activeModel.id
         val effectiveTitle = customTitleOverride ?: activeModel.titleFa
+
+        if (activeModel == BitcoinStrategyModel.TREND_PULLBACK_CONFIRMATION) {
+            // Evaluate the unchanged base method on closed, time-eligible bars, then require
+            // an independent continuation setup. No speculative signal is synthesized.
+            fun eligible(bars: List<Candle>, interval: Interval) = bars.filter {
+                it.closed && it.time >= 0 && it.time <= nowMillis - interval.millis
+            }
+            val closedMacro = eligible(macroCandles, config.macroInterval)
+            val closedStrategy = eligible(strategyCandles, config.strategyInterval)
+            val closedTrigger = eligible(triggerCandles, config.triggerInterval)
+            val base = evaluateBitcoinStrategy(
+                activeModel = BitcoinStrategyModel.BASE_ICHIMOKU, config = config,
+                macroCandles = closedMacro, strategyCandles = closedStrategy, triggerCandles = closedTrigger,
+                livePriceOverride = livePriceOverride, customTitleOverride = effectiveTitle,
+                customIdOverride = effectiveId, nowMillis = nowMillis, symbolInput = symbolInput,
+            )
+            val macroAligned = when (base.action) {
+                SignalAction.BUY -> base.macroSnapshot?.isPriceAboveKumo == true
+                SignalAction.SELL -> base.macroSnapshot?.isPriceBelowKumo == true
+                else -> false
+            }
+            val baseSignal = base.readiness == StrategyReadinessState.SIGNAL_BUY || base.readiness == StrategyReadinessState.SIGNAL_SELL
+            val confirmed = baseSignal &&
+                TrendPullbackConfirmation.fresh(closedMacro, config.macroInterval, nowMillis) &&
+                TrendPullbackConfirmation.fresh(closedStrategy, config.strategyInterval, nowMillis) &&
+                TrendPullbackConfirmation.passes(closedTrigger, config.triggerInterval, nowMillis, base.action, macroAligned)
+            val note = if (confirmed) "تأیید پولبک و شکست برقرار؛ فرضیه آزمایشی و سوددهی اثبات‌نشده است."
+                else "منتظر سیگنال بیس، ابر هم‌جهت و شکست سه کندل پس از اصلاح؛ دادهٔ ناقص یا کهنه پذیرفته نمی‌شود."
+            return base.copy(
+                strategyBadgeFa = activeModel.badgeFa,
+                readiness = if (confirmed) base.readiness else if (base.readiness == StrategyReadinessState.INSUFFICIENT_DATA) base.readiness else StrategyReadinessState.WATCH_SETUP,
+                action = if (confirmed) base.action else SignalAction.NO_TRADE,
+                triggerType = if (confirmed) base.triggerType else StrategyTriggerType.NONE,
+                isSniperArmedPendingRetest = false,
+                conditions = base.conditions + StrategyConditionCheck(18, "تأیید ادامهٔ روند پس از پولبک", confirmed, note),
+                summaryFa = if (confirmed) note + " " + base.summaryFa else note,
+                entryPathFa = if (confirmed) base.entryPathFa + " + تأیید پولبک" else "",
+            )
+        }
 
         val rawRefClose = triggerCandles.lastOrNull()?.close ?: strategyCandles.lastOrNull()?.close
         val alignedMacroCandles = alignCandlesToSpotBasis(macroCandles, rawRefClose, livePriceOverride)

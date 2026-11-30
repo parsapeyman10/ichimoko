@@ -181,6 +181,9 @@ fun SettingsScreen(
                 authorRefFa = m.authorRefFa,
                 summaryFa = m.summaryFa,
                 isCustom = false,
+                isTemporarilyDisabled = m.isTemporarilyDisabled,
+                requiresExplicitOptIn = m.requiresExplicitOptIn,
+                neuralLearningEnabled = m.neuralLearningEnabled,
             )
         }
         val customs = settings.customStrategies.map { c ->
@@ -202,31 +205,16 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState())
             .padding(bottom = 18.dp),
     ) {
-        // نوار بالای تنظیمات: ۴ بخش + دکمه کمرنگ مخفی/غیرمخفی کردن نوشته‌های توضیحی (پیش‌فرض: غیرمخفی)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                listOf(
-                    0 to "⚡ ربات، صدا و استراتژی‌ها",
-                    1 to "💰 موجودی و ریسک ($5)",
-                    2 to "🛠️ پارامترهای ایچیموکو",
-                    3 to "🤖 هوش مصنوعی و دیتا",
-                ).forEach { (idx, title) ->
-                    Pill(
-                        text = title,
-                        color = if (subTab == idx) AurumColors.Gold else AurumColors.TextMuted,
-                        modifier = Modifier.clickable { subTab = idx },
-                    )
+        // Four visible sections, without a hidden horizontal strip.
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            listOf(listOf(0 to "ربات و صدا", 1 to "موجودی و ریسک"),
+                listOf(2 to "پارامترهای ایچیموکو", 3 to "هوش، داده و پشتیبان")).forEach { items ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items.forEach { (idx, title) ->
+                        Pill(text = if (subTab == idx) "✓ $title" else title,
+                            color = if (subTab == idx) AurumColors.Gold else AurumColors.TextMuted,
+                            modifier = Modifier.weight(1f).clickable { subTab = idx })
+                    }
                 }
             }
         }

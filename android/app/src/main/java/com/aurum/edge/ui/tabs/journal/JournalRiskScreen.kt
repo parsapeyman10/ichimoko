@@ -118,7 +118,6 @@ fun JournalRiskScreen(
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val trades by viewModel.trades.collectAsStateWithLifecycle()
-    val stats by viewModel.stats.collectAsStateWithLifecycle()
     val liveTicks by viewModel.liveTicks.collectAsStateWithLifecycle()
     val lastMarks by viewModel.lastDisplayMarks.collectAsStateWithLifecycle()
     val backfillSummaries by viewModel.backfillSummaries.collectAsStateWithLifecycle()
@@ -131,7 +130,6 @@ fun JournalRiskScreen(
     val sessionExitNote by viewModel.sessionExitLearningNote.collectAsStateWithLifecycle()
 
     val openTrades = remember(trades) { trades.filter { it.isOpen } }
-    val closedTrades = remember(trades) { trades.filter { !it.isOpen } }
     val minuteBucket = now / 60_000L
 
     val riskLimits = remember(settings, trades.size, openTrades.size, minuteBucket) {
@@ -152,62 +150,62 @@ fun JournalRiskScreen(
 
     var subPage by rememberSaveable { mutableIntStateOf(0) }
     var selectedStrategyFilter by rememberSaveable { mutableStateOf("ALL") }
+    var includeHistorical by rememberSaveable { mutableStateOf(false) }
     if (subPage == 4) {
         BackHandler { subPage = 0 }
         TradeFilterScreen(trades = trades, onBack = { subPage = 0 }, onChart = onChartSymbol)
         return
     }
 
-    val strategyCategories = remember(trades.size, trades.firstOrNull()?.id, trades.firstOrNull()?.closedAt, settings.customStrategies) {
-        RiskAndCalendarEngine.categorizeTradesByStrategy(trades, settings.customStrategies)
+    val currentIds = remember(settings.customStrategies) {
+        com.aurum.edge.core.JournalVisibleTrades.currentIds(settings.customStrategies.map { it.id })
     }
-
-    val filteredTrades = remember(trades, selectedStrategyFilter) {
-        if (selectedStrategyFilter == "ALL") trades else trades.filter { it.strategyId == selectedStrategyFilter }
+    val shownTrades = remember(trades, currentIds, includeHistorical) {
+        com.aurum.edge.core.JournalVisibleTrades.visible(trades, currentIds, includeHistorical)
+    }
+    val hiddenCount = remember(trades, currentIds) {
+        com.aurum.edge.core.JournalVisibleTrades.hiddenClosedCount(trades, currentIds)
+    }
+    val strategyCategories = remember(shownTrades, settings.customStrategies, currentIds, includeHistorical) {
+        RiskAndCalendarEngine.categorizeTradesByStrategy(shownTrades, settings.customStrategies)
+            .filter { includeHistorical || it.strategyId in currentIds }
+    }
+    val effectiveStrategyFilter = selectedStrategyFilter.takeIf { id ->
+        id == "ALL" || strategyCategories.any { it.strategyId == id }
+    } ?: "ALL"
+    val filteredTrades = remember(shownTrades, effectiveStrategyFilter) {
+        if (effectiveStrategyFilter == "ALL") shownTrades else shownTrades.filter { it.strategyId == effectiveStrategyFilter }
     }
     val filteredOpenTrades = remember(filteredTrades) { filteredTrades.filter { it.isOpen } }
     val filteredClosedTrades = remember(filteredTrades) { filteredTrades.filter { !it.isOpen } }
-    val filteredStats = remember(filteredTrades, stats, selectedStrategyFilter) {
-        if (selectedStrategyFilter == "ALL") {
-            stats
-        } else {
-            val closed = filteredClosedTrades.filter { it.pnlUsd != null }
-            val wins = closed.filter { (it.pnlUsd ?: 0.0) > 0.0 }
-            val losses = closed.filter { (it.pnlUsd ?: 0.0) <= 0.0 }
-            val grossWin = wins.sumOf { it.pnlUsd ?: 0.0 }
-            val grossLoss = abs(losses.sumOf { it.pnlUsd ?: 0.0 })
-            val rMultiples = closed.mapNotNull { it.rMultiple }
-            com.aurum.edge.data.JournalStats(
-                total = closed.size,
-                open = filteredOpenTrades.size,
-                wins = wins.size,
-                losses = losses.size,
-                winRate = if (closed.isEmpty()) null else wins.size * 100.0 / closed.size,
-                profitFactor = if (grossLoss <= 0.0) null else grossWin / grossLoss,
-                netPnl = closed.sumOf { it.pnlUsd ?: 0.0 },
-                avgR = if (rMultiples.isEmpty()) null else rMultiples.average(),
-            )
-        }
+    val filteredStats = remember(filteredTrades) {
+        val closed = filteredTrades.filter { !it.isOpen && it.pnlUsd != null }
+        val wins = closed.filter { (it.pnlUsd ?: 0.0) > 0.0 }
+        val losses = closed.filter { (it.pnlUsd ?: 0.0) <= 0.0 }
+        val grossWin = wins.sumOf { it.pnlUsd ?: 0.0 }
+        val grossLoss = abs(losses.sumOf { it.pnlUsd ?: 0.0 })
+        val r = closed.mapNotNull { it.rMultiple }
+        com.aurum.edge.data.JournalStats(
+            total = closed.size, open = filteredTrades.count { it.isOpen }, wins = wins.size, losses = losses.size,
+            winRate = if (closed.isEmpty()) null else wins.size * 100.0 / closed.size,
+            profitFactor = if (grossLoss <= 0.0) null else grossWin / grossLoss,
+            netPnl = closed.sumOf { it.pnlUsd ?: 0.0 }, avgR = if (r.isEmpty()) null else r.average(),
+        )
     }
 
     val totalR = remember(filteredClosedTrades) {
         filteredClosedTrades.sumOf { it.rMultiple ?: 0.0 }
     }
 
-    val filterScopeLabelFa = remember(selectedStrategyFilter, strategyCategories) {
-        if (selectedStrategyFilter == "ALL") {
-            "همهٔ روش‌های ژورنال در ۱۵ نماد (15m + 5m)"
-        } else {
-            strategyCategories.firstOrNull { it.strategyId == selectedStrategyFilter }?.strategyTitleFa
-                ?: selectedStrategyFilter
-        }
+    val filterScopeLabelFa = remember(effectiveStrategyFilter, strategyCategories, includeHistorical) {
+        val scope = if (includeHistorical) "همهٔ روش‌ها، شامل آرشیو" else "روش‌های موجود؛ معاملات باز قدیمی نیز نمایش داده می‌شوند"
+        if (effectiveStrategyFilter == "ALL") scope else
+            (strategyCategories.firstOrNull { it.strategyId == effectiveStrategyFilter }?.strategyTitleFa ?: effectiveStrategyFilter)
     }
 
     // محاسبه TearSheet فقط با تغییر واقعی لیست معاملات (بدون بازمحاسبه هر ۱ ثانیه با تیک ساعت!)
     val tearSheetReport = remember(
-        filteredTrades.size,
-        filteredTrades.firstOrNull()?.id,
-        filteredTrades.firstOrNull()?.closedAt,
+        filteredTrades,
         settings.initialCapital,
         settings.accountBalance,
         settings.customStrategies,
@@ -223,14 +221,23 @@ fun JournalRiskScreen(
         )
     }
 
+    // A separate full-history report is used only for an explicit journal backup.
+    val fullHistoryReport = remember(trades, settings.initialCapital, settings.accountBalance, settings.customStrategies) {
+        JournalExportEngine.buildInstitutionalTearSheet(
+            trades = trades,
+            initialCapital = settings.initialCapital,
+            currentBalance = settings.accountBalance,
+            customStrategies = settings.customStrategies,
+            filterScopeLabelFa = "تمام تاریخچهٔ ژورنال، شامل روش‌های آرشیوی",
+        )
+    }
+
     // ── کارنامهٔ کمّی (منبع واحد اعداد کارنامه) ──────────────────────────────
     // همهٔ شاخص‌های کارنامه از یک موتور خالص می‌آید تا UI هیچ محاسبهٔ موازی و متناقضی نداشته باشد.
     val performanceReport = remember(
-        filteredTrades.size,
-        filteredTrades.firstOrNull()?.id,
-        filteredTrades.firstOrNull()?.closedAt,
+        filteredTrades,
         settings.initialCapital,
-        selectedStrategyFilter,
+        effectiveStrategyFilter,
     ) {
         com.aurum.edge.core.TradingPerformanceAnalytics.analyze(
             trades = filteredTrades,
@@ -288,31 +295,29 @@ fun JournalRiskScreen(
             .verticalScroll(rememberScrollState())
             .padding(bottom = 18.dp),
     ) {
-        // ── ۳. نوار تب‌های داخلی صفحه ژورنال ────────────────────────────────
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 4.dp)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            // ترتیب تب‌ها = ترتیب منطقی کار: تقویم ← معاملات باز ← ماشین‌حساب ← خروجی
-            // ژورنال: معاملات، تقویم و گزارش‌ها. هیچ تب تصویری در این صفحه نیست.
+        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             listOf(
-                4 to "🔎 فیلتر همهٔ معاملات",
-                0 to "📅 تقویم ژورنال (${filteredClosedTrades.size})",
-                1 to "📜 معاملات باز (${filteredOpenTrades.size})",
-                2 to "🧮 ماشین‌حساب حجم",
-                3 to "📊 خروجی و بکاپ",
-            ).forEach { (idx, label) ->
-                Pill(
-                    text = label,
-                    color = if (subPage == idx) AurumColors.Gold else AurumColors.TextMuted,
-                    modifier = Modifier.clickable { subPage = idx },
-                )
+                listOf(0 to "تقویم", 1 to "باز (${filteredOpenTrades.size})", 4 to "فیلتر همه"),
+                listOf(2 to "حجم و ریسک", 3 to "خروجی و بکاپ"),
+            ).forEach { items ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    items.forEach { (idx, label) ->
+                        Pill(text = if (subPage == idx) "✓ $label" else label,
+                            color = if (subPage == idx) AurumColors.Gold else AurumColors.TextMuted,
+                            modifier = Modifier.weight(1f).clickable { subPage = idx })
+                    }
+                }
             }
         }
 
+        if (subPage != 4) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                Text(if (includeHistorical) "نمایش همهٔ روش‌ها، شامل آرشیو" else "نمایش روش‌های موجود · $hiddenCount معاملهٔ بستهٔ قدیمی پنهان است", color = AurumColors.TextSecondary, fontSize = 10.sp)
+                Text("همهٔ معاملات باز حفظ می‌شوند. آمار و خروجی ژورنال مطابق این نماست؛ موجودی و محافظ ریسک بر اساس همهٔ معاملات‌اند.", color = AurumColors.TextMuted, fontSize = 10.sp)
+                Text(if (includeHistorical) "بازگشت به روش‌های موجود" else "دیدن آرشیو روش‌های قدیمی", color = AurumColors.Cyan, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable { includeHistorical = !includeHistorical; selectedStrategyFilter = "ALL" }.padding(vertical = 6.dp), fontSize = 11.sp)
+            }
+        }
         when (subPage) {
             0 -> {
                 // تقویم، اولین چیزِ صفحهٔ ژورنال (خواستهٔ صریح: ژورنال در حالت تقویم)
@@ -408,11 +413,18 @@ fun JournalRiskScreen(
                         modifier = Modifier.clickable { showInteractiveTearSheetModal = true },
                     )
                     Pill(
-                        text = "💾 ذخیره در Downloads",
+                        text = "💾 ذخیره نمای فعلی",
                         color = AurumColors.Green,
                         modifier = Modifier.clickable {
                             viewModel.saveJournalDirectToDownloads(tearSheetReport, JournalExportFormat.HTML_TEAR_SHEET)
                             viewModel.saveJournalDirectToDownloads(tearSheetReport, JournalExportFormat.JSON_QUANT)
+                        },
+                    )
+                    Pill(
+                        text = "💾 بکاپ JSON همهٔ تاریخچه",
+                        color = AurumColors.Green,
+                        modifier = Modifier.clickable {
+                            viewModel.saveJournalDirectToDownloads(fullHistoryReport, JournalExportFormat.JSON_QUANT)
                         },
                     )
                     Pill(
@@ -487,7 +499,8 @@ fun JournalRiskScreen(
         // ── ۳. فیلتر و دسته‌بندی استراتژی‌ها ───────────────────────────────
         StrategyJournalCategorizationCard(
             categories = strategyCategories,
-            selectedStrategyFilter = selectedStrategyFilter,
+            totalCount = shownTrades.size,
+            selectedStrategyFilter = effectiveStrategyFilter,
             onSelectStrategyFilter = { selectedStrategyFilter = it },
         )
 
@@ -749,11 +762,12 @@ private fun StopAnchorLabCard(viewModel: AurumViewModel) {
 @Composable
 private fun StrategyJournalCategorizationCard(
     categories: List<com.aurum.edge.core.StrategyJournalCategoryStats>,
+    totalCount: Int,
     selectedStrategyFilter: String,
     onSelectStrategyFilter: (String) -> Unit,
 ) {
     SectionCard(
-        title = "📂 دسته‌بندی ژورنال بر اساس استراتژی‌ها (هم‌زمان فعال)",
+        title = "📂 فیلتر معاملات بر اساس روش",
         subtitle = "عملکرد و معاملات هر استراتژی به‌طور مجزا ثبت و تفکیک شده است؛ روی هر استراتژی بزنید تا ژورنال فیلتر شود",
         trailing = {
             Pill(
@@ -771,7 +785,7 @@ private fun StrategyJournalCategorizationCard(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Pill(
-                text = "همه استراتژی‌ها (${categories.sumOf { it.totalCount }})",
+                text = "همه روش‌ها ($totalCount)",
                 color = if (selectedStrategyFilter == "ALL") AurumColors.Gold else AurumColors.TextMuted,
                 modifier = Modifier.clickable { onSelectStrategyFilter("ALL") },
             )
@@ -2361,6 +2375,12 @@ private fun AutoMonitoredOpenTradesCard(
                             onOpenChart = { onOpenChart(trade.symbol) },
                         )
 
+                        Text(
+                            text = com.aurum.edge.core.EntryTimingEvidence.describe(trade),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AurumColors.TextSecondary,
+                        )
+
                         // ── سنجش تکنیکال ۱ ساعته و ۴ ساعتهٔ لحظهٔ ورود (کادر جدا و همیشه دیده‌شدنی) ──
                         Column(
                             modifier = Modifier
@@ -3290,6 +3310,16 @@ private fun ClosedJournalTradeRow(
                 }
             }
 
+            if (trade.stopObservations.isNotEmpty()) {
+                Text("🔎 ممیزی استاپ و پیشنهاد مشاهده‌ای", color = AurumColors.Gold, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                Text("فقط مقایسهٔ سطح‌ها تا زمان بسته‌شدن واقعی است، نه اجرای فرضی یا اثبات سود بیشتر. حداکثر ۶۴ رویداد اخیر در ZIP جامع ثبت می‌شود؛ دادهٔ پیش از این نسخه نامعلوم است.", color = AurumColors.TextSecondary, fontSize = 10.sp)
+                trade.stopObservations.takeLast(4).asReversed().forEach { event ->
+                    val title = when (event.kind) { "STOP_HIT" -> "برخورد استاپ با تیک"; "STOP_UPDATE" -> "تغییر استاپ واقعی"; else -> "بررسی روند (فقط مشاهده)" }
+                    val state = when (event.status) { "WAIT_PROTECTION" -> "محافظ ۱٫۵R در ثبت جدید مشاهده نشده"; "TREND_UNCONFIRMED" -> "روند هم‌جهت تأیید نشد"; "HOLD" -> "بدون پیشنهاد بهبود"; "CANDIDATE" -> "سطح پیشنهادی"; "NET_BREAK_EVEN" -> "سربه‌سر خالص"; "STRUCTURAL" -> "تریل ساختاری"; else -> event.status }
+                    val at = runCatching { Instant.ofEpochMilli(event.recordedAt).toString() }.getOrDefault("نامعلوم")
+                    Text("$title · $state · $at UTC\nاستاپ قبلی ${event.previousStop ?: "—"} · فعال ${event.actualStop ?: "—"} · پیشنهاد ${event.suggestedStop ?: "—"}\nقیمت مشاهده ${event.quotePrice ?: "—"} · زمان قیمت ${event.quoteAt?.let { runCatching { Instant.ofEpochMilli(it).toString() }.getOrNull() } ?: "نامعلوم"} · P/L در استاپ ${event.pnlAtStopUsd ?: "—"} دلار · خروج واقعی ${event.actualPnlUsd ?: "—"} دلار", color = AurumColors.TextSecondary, fontSize = 10.sp, lineHeight = 15.sp)
+                }
+            }
             if (!trade.isOpen && trade.pnlUsd != null) {
                 // «دلیل برد/باخت» که موتور عصبی هنگام بسته شدن معامله نوشته است.
                 Column(

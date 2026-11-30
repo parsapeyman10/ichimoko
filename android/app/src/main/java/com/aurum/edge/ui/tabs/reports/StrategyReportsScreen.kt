@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -161,9 +159,15 @@ fun StrategyReportsScreen(viewModel: AurumViewModel) {
             Button(onClick = { confirmComprehensive = true }, modifier = Modifier.fillMaxWidth()) { Text("خروجی جامع تحلیل معاملات و هوش ZIP") }
             Text("معاملات و ویژگی‌ها، شبکه و حافظه، تنظیمات مجاز، آرشیوها و داده‌های بازار موجود. کلید و رمز صادر نمی‌شود؛ دادهٔ ذخیره‌نشده ساخته نمی‌شود. خروجی بدون رمز و شخصی است.", color = AurumColors.TextSecondary, fontSize = 10.sp)
             if (message.isNotBlank()) Text(message, color = AurumColors.Gold, fontSize = 11.sp)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf("تحلیل معاملات", "کارنامه", "استراتژی و شبکه", "آزمایش‌ها").forEach { label ->
-                    OutlinedButton(onClick = { section = label }) { Text(if (section == label) "✓ $label" else label, fontSize = 10.sp) }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                listOf(listOf("تحلیل معاملات", "کارنامه"), listOf("استراتژی و شبکه", "آزمایش‌ها")).forEach { labels ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        labels.forEach { label ->
+                            OutlinedButton(onClick = { section = label }, modifier = Modifier.weight(1f)) {
+                                Text(if (section == label) "✓ $label" else label, fontSize = 10.sp, maxLines = 1)
+                            }
+                        }
+                    }
                 }
             }
         }

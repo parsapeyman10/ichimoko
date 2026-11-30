@@ -2233,14 +2233,17 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
             }
         }
 
-        val existingTick = _liveTicks.value[symbol]
-        val liveTick = if (existingTick != null && (now - existingTick.at) <= 20_000L) {
+        // Candles can take time to fetch: judge quote freshness at use, not at fetch start.
+        val quoteCheckNow = System.currentTimeMillis()
+        val existingTick = latestTicks[symbol] ?: _liveTicks.value[symbol]
+        val liveTick = if (existingTick != null && existingTick.at <= quoteCheckNow &&
+            quoteCheckNow - existingTick.at <= 20_000L && com.aurum.edge.core.TradeQuotePolicy.accepts(existingTick, quoteCheckNow)) {
             existingTick
         } else {
             LiveQuoteFetcher.fetchLiveTick(symbol)?.also { tick ->
                 LiveQuoteFetcher.applyLiveTickToCachedCandles(symbol, tick)
                 applyIncomingTick(symbol, tick)
-            } ?: existingTick
+            } ?: existingTick?.takeIf { it.at <= System.currentTimeMillis() && com.aurum.edge.core.TradeQuotePolicy.accepts(it) }
         }
 
         val dualReport = IchimokuStrategyEngine.evaluateDualTimeframeStrategy(
@@ -2253,7 +2256,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
             livePriceOverride = liveTick?.price,
             customTitleOverride = activeCustom?.titleFa,
             customIdOverride = activeCustom?.id,
-            nowMillis = now,
+            nowMillis = System.currentTimeMillis(),
             symbolInput = symbol,
             runAllSimultaneously = cfg.runAllStrategiesSimultaneously,
             enabledStrategyIds = cfg.enabledStrategyIds,
@@ -2349,6 +2352,8 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                 }
             }
 
+            // Revalidate against the time after network fan-out, not the scan-start clock.
+            val decisionNow = System.currentTimeMillis()
             // ۱. مدیریت معاملات باز با حد ضرر کاملاً ثابت (غیرپله‌ای) و حفظ R:R اولیه (بستن فقط در هدف اولیه یا برگشت قطعی روند در سود)
             for (dual in newlyEvaluatedDuals) {
                 val symbol = dual.symbol
@@ -2363,16 +2368,24 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                     val matchingReport = dual.reportFor(openTrade.interval, openTrade.strategyId)
                     // خروج تکنیکال فقط با قیمت تازه و سود خالص دست‌کم ۱٫۵R؛ SL/TP و خروج‌های حفاظتی مستقل‌اند.
                     val quote = latestTicks[V1Universe.normalize(symbol)] ?: _liveTicks.value[V1Universe.normalize(symbol)]
-                    val px = quote?.takeIf { com.aurum.edge.core.TradeQuotePolicy.accepts(it, now) && it.at <= now }?.price
+                    val px = quote?.takeIf { com.aurum.edge.core.TradeQuotePolicy.accepts(it, decisionNow) && it.at <= decisionNow }?.price
                     val score = com.aurum.edge.core.WeightedTechnicalRating.score(openTrade.action,
-                        freshTechnicalRating(symbol, Interval.H1, now), freshTechnicalRating(symbol, Interval.H4, now))
+                        freshTechnicalRating(symbol, Interval.H1, decisionNow), freshTechnicalRating(symbol, Interval.H4, decisionNow))
                     val net = px?.let { RiskAndCalendarEngine.computeExitPnlUsd(openTrade, it).second }
                     if (px != null && com.aurum.edge.core.WeightedTechnicalRating.shouldExit(
                         score, net, openTrade.fixedRiskUsd, freshQuote = true,
-                        marketOpen = !com.aurum.edge.core.MarketHours.closedFor(symbol, now))) {
+                        marketOpen = !com.aurum.edge.core.MarketHours.closedFor(symbol, decisionNow))) {
                         val reason = "خروج تکنیکال: سنجش وزنی ۱H/۴H (۴۰٪/۶۰٪) ${String.format(Locale.US, "%.2f", score)} مخالف جهت؛ سود خالص برآوردی حداقل ۱٫۵R."
-                        val closed = container.journalStore.closeTradeAtPrice(openTrade.id, px, reason, now)
+                        val closed = container.journalStore.closeTradeAtPrice(openTrade.id, px, reason, decisionNow)
                         if (closed != null) { _toast.value = reason; continue }
+                    }
+                    // Observation only: uses closed candles and a fresh quote, never modifies the actual plan.
+                    if (quote != null && px != null) runCatching {
+                        val observation = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            val candles = LiveQuoteFetcher.peekMemoryCandles(openTrade.symbol, openTrade.interval)
+                            com.aurum.edge.core.StopObservationPolicy.shadow(openTrade, quote, candles, decisionNow)
+                        }
+                        observation?.let { container.journalStore.recordStopShadow(openTrade.id, it) }
                     }
                     val preserveUpdate = if (px == null) null else IchimokuStrategyEngine.evaluateOpenTradeManagement(
                         trade = openTrade,
@@ -2391,7 +2404,8 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                             stageNote = stageNote,
                             newTakeProfit = preserveUpdate.updatedTakeProfit,
                             allowRatchet = true,
-                            updatedAt = now,
+                            updatedAt = decisionNow,
+                            observedQuote = quote,
                         )
                         if (ratcheted != null) {
                             _toast.value = "${preserveUpdate.stageTitleFa}: ${openTrade.symbol} (${openTrade.interval.label})"
@@ -2403,7 +2417,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                             tradeId = openTrade.id,
                             exitPrice = exitP,
                             reason = preserveUpdate.reasonFa,
-                            now = now,
+                            now = decisionNow,
                         )
                         _toast.value = "${preserveUpdate.stageTitleFa}: معامله ${openTrade.symbol} در قیمت $exitP با سود بسته شد (${preserveUpdate.reasonFa})"
                     }
@@ -2415,13 +2429,13 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                 val ratingCache = mutableMapOf<String, Pair<com.aurum.edge.core.TechnicalRating?, com.aurum.edge.core.TechnicalRating?>>()
                 val rankedCandidates = newlyEvaluatedDuals
                     .flatMap { it.actionableReports }
-                    .filter { !com.aurum.edge.core.MarketHours.closedFor(it.symbol, now) }
+                    .filter { !com.aurum.edge.core.MarketHours.closedFor(it.symbol, decisionNow) }
                     .map { report ->
                         val ratings = ratingCache.getOrPut(report.symbol) {
-                            freshTechnicalRating(report.symbol, Interval.H1, now) to freshTechnicalRating(report.symbol, Interval.H4, now)
+                            freshTechnicalRating(report.symbol, Interval.H1, decisionNow) to freshTechnicalRating(report.symbol, Interval.H4, decisionNow)
                         }
                         val evidence = com.aurum.edge.core.EntryQualityEvidence.evaluate(
-                            trades.value, report.symbol, report.strategyId, report.action, now, ratings.first, ratings.second,
+                            trades.value, report.symbol, report.strategyId, report.action, decisionNow, ratings.first, ratings.second,
                         )
                         report to (report.coreTrendScore + evidence.priorityAdjustment)
                     }.sortedByDescending { it.second }.map { it.first }
@@ -2440,14 +2454,14 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                         report.triggerBarTime > 0L && report.triggerBarTime != lastFiredBar
                     ) {
                         val ratings = ratingCache[report.symbol]
-                        val neuralEval = container.neuralEngine.evaluateReport(report, ratings?.first, ratings?.second, now)
+                        val neuralEval = container.neuralEngine.evaluateReport(report, ratings?.first, ratings?.second, decisionNow)
 
                         val rawEntry = report.suggestedEntry
                         val rawSl = report.suggestedStopLoss
                         val rawTp = report.primaryTakeProfit
                         if (rawEntry != null && rawSl != null && rawTp != null) {
                             // لنگر انداختن نقطهٔ ورود، حد ضرر و حد سود به قیمت لحظه‌ای اجرا + دالان نوسان تایم‌فریم
-                            val validQuote = _liveTicks.value[symbol]?.takeIf {
+                            val validQuote = (latestTicks[symbol] ?: _liveTicks.value[symbol])?.takeIf {
                                 com.aurum.edge.core.TradeQuotePolicy.accepts(it) && it.at <= System.currentTimeMillis()
                             }
                             if (validQuote == null) {
@@ -2497,11 +2511,11 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                                     symbol = symbol,
                                     interval = report.triggerInterval,
                                     openTrades = trades.value,
-                                    nowMillis = now,
+                                    nowMillis = decisionNow,
                                     signalBarTime = report.triggerBarTime,
                                     proposedRiskUsd = calc.riskBudgetUsd,
                                     roundTripFeeUsd = calc.commissionUsd + calc.spreadCostUsd,
-                                    riskStatus = currentRiskLimitStatus(now),
+                                    riskStatus = currentRiskLimitStatus(decisionNow),
                                     limits = safetyLimits(cfg),
                                     enforceSession = cfg.autoPaperTrading,
                                     strategyId = report.strategyId,
@@ -2521,7 +2535,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                                     cfg = cfg,
                                     atr = report.triggerSnapshot?.atr14 ?: 0.0,
                                     setupScorePct = report.bookGateScorePct,
-                                    now = now,
+                                    now = decisionNow,
                                     livePrice = executionEntry,
                                 )
                                 if (habits == null) continue
