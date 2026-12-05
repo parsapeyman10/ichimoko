@@ -711,6 +711,7 @@ class JournalStore(
      * Closes the trade immediately when TP (or 3R ceiling) or SL is reached.
      */
     private val lastProcessedTickAt = mutableMapOf<String, Long>()
+    private var lastExcursionCheckpointAt = 0L
 
     @Synchronized
     fun onLiveTick(symbolInput: String, tick: PriceTick, nowMillis: Long = System.currentTimeMillis()): List<AutoExitEvaluation> {
@@ -727,12 +728,15 @@ class JournalStore(
         }
         val triggered = mutableListOf<AutoExitEvaluation>()
         var protectedAny = false
+        var excursionChanged = false
         val closedTradesForAlarm = mutableListOf<Pair<PaperTrade, Boolean>>()
         val updated = current.map { trade ->
             if (!trade.isOpen || V1Universe.normalize(trade.symbol) != symbol) {
                 trade
             } else {
-                val hit = RiskAndCalendarEngine.evaluateAutoExit(trade, tick)
+                val observed = com.aurum.edge.core.ObservedExcursion.update(trade, tick, nowMillis)
+                if (observed != trade) excursionChanged = true
+                val hit = RiskAndCalendarEngine.evaluateAutoExit(observed, tick)
                 if (hit != null) {
                     triggered += hit
                     val isProfitableClose = hit.kind == com.aurum.edge.core.AutoExitKind.TAKE_PROFIT || hit.netPnlUsd > 0.0
@@ -741,7 +745,7 @@ class JournalStore(
                     } else {
                         hit.kind.reasonFa
                     }
-                    val closedTrade = trade.copy(
+                    val closedTrade = observed.copy(
                         closedAt = hit.closedAt,
                         exitPrice = hit.exitPrice,
                         exitReason = effectiveReason,
@@ -761,11 +765,11 @@ class JournalStore(
                 } else {
                     val validLiveTick = tick.at <= nowMillis && nowMillis - tick.at <= 60_000L &&
                         !com.aurum.edge.core.MarketHours.closedFor(symbol, nowMillis)
-                    val stop = if (validLiveTick) com.aurum.edge.core.ProfitLockPolicy.breakEvenStop(trade, tick) else null
-                    if (stop == null) trade else {
+                    val stop = if (validLiveTick) com.aurum.edge.core.ProfitLockPolicy.breakEvenStop(observed, tick) else null
+                    if (stop == null) observed else {
                         protectedAny = true
                         val note = "${IchimokuStrategyEngine.BE_TAG_MARK} حد ضرر سربه‌سر خالص پس از ۱٫۵R؛ اجرا در گپ تضمین نیست"
-                        trade.copy(stopLoss = stop, initialStopLoss = trade.initialStopLoss ?: trade.stopLoss,
+                        observed.copy(stopLoss = stop, initialStopLoss = trade.initialStopLoss ?: trade.stopLoss,
                             stopUpdatedAt = tick.at, note = "${trade.note} · $note".trim(' ', '·'),
                             netBreakEvenObservedAt = tick.at,
                             stopObservations = com.aurum.edge.core.StopObservationPolicy.append(trade,
@@ -776,6 +780,13 @@ class JournalStore(
                                     status = "NET_BREAK_EVEN")))
                     }
                 }
+            }
+        }
+        if (excursionChanged && !protectedAny && triggered.isEmpty()) {
+            _trades.value = updated
+            if (nowMillis - lastExcursionCheckpointAt >= 30_000L) {
+                lastExcursionCheckpointAt = nowMillis
+                ioScope.launch { synchronized(this@JournalStore) { persist(_trades.value) } }
             }
         }
         if (protectedAny && triggered.isEmpty()) {
