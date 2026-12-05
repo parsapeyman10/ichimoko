@@ -47,6 +47,7 @@ object SessionResearchExport {
                 "داده حساس و بدون رمزگذاری است؛ فقط با فرد مورد اعتماد به اشتراک بگذارید.",
                 "معاملات باز، بسته و بک‌تست بدون فیلتر در journal_trades.jsonl آمده‌اند؛ origin و id حفظ می‌شوند و تکراری‌ها حذف نشده‌اند.",
                 "زمان‌ها میلی‌ثانیه یونیکس و نمایش CSV در UTC است؛ signalBarTime زمان کندل سیگنال است، نه زمان صدور یا شناسهٔ یکتای سیگنال.",
+                "observed_mfe_r و observed_mae_r بیشینهٔ R خالص تیک‌های مشاهده‌شده‌اند، نه مسیر کامل بازار؛ مقدار خالی یعنی نامعلوم، قطعی یا توقف برنامه ممکن است فاصله ایجاد کند.",
                 "entry_after_signal_close_ms فاصله ورود تا پایان کندل سیگنال است نه تأخیر صدور سیگنال یا سن روند؛ مقدار منفی یا نامعلوم خالی می‌ماند.",
                 "مقادیر null، خالی یا sentinel ذخیره‌شده به معنی دادهٔ نامعلوم‌اند؛ ویژگی‌های ثبت‌نشده و نتایج قبلی بازسازی نمی‌شوند.",
                 "CSV نمای خلاصه است؛ نسخه کامل هر معامله از جمله ویژگی‌ها، شروط ورود و اطلاعات عصبی در JSONL است. R در CSV نسبت PnL به ریسک فعلی محاسبه‌شدهٔ مدل است، نه الزاماً R ثبت‌شده در ورود.",
@@ -68,9 +69,9 @@ object SessionResearchExport {
                 }
                 zip.closeEntry()
                 zip.putNextEntry(ZipEntry("journal_trades.csv"))
-                zip.write(line("trade_id", "symbol", "timeframe", "strategy_id", "direction", "origin", "entry_time_utc", "entry_time_ms", "exit_time_utc", "exit_time_ms", "signal_bar_time_utc", "signal_bar_time_ms", "entry_after_signal_close_ms", "entry_price", "exit_price", "initial_stop_loss", "current_stop_loss", "take_profit", "pnl_usd", "risk_usd_model", "r_model", "exit_reason", "neural_entry_observation_present").toByteArray(Charsets.UTF_8))
+                zip.write(line("trade_id", "symbol", "timeframe", "strategy_id", "direction", "origin", "entry_time_utc", "entry_time_ms", "exit_time_utc", "exit_time_ms", "signal_bar_time_utc", "signal_bar_time_ms", "entry_after_signal_close_ms", "entry_price", "exit_price", "initial_stop_loss", "current_stop_loss", "take_profit", "pnl_usd", "risk_usd_model", "r_model", "observed_mfe_r", "observed_mae_r", "excursion_first_quote_ms", "excursion_last_quote_ms", "exit_reason", "neural_entry_observation_present").toByteArray(Charsets.UTF_8))
                 trades.forEach { t ->
-                    zip.write(line(t.id, t.symbol, t.interval.label, t.strategyId, t.action.name, t.origin, iso(t.openedAt), t.openedAt, iso(t.closedAt), t.closedAt, iso(t.signalBarTime), t.signalBarTime, com.aurum.edge.core.EntryTimingEvidence.delayAfterBarCloseMs(t.openedAt, t.signalBarTime, t.interval), t.entry, t.exitPrice, t.initialStopLoss, t.stopLoss, t.takeProfit, t.pnlUsd, t.riskUsd, t.rMultiple, t.exitReason, t.neuralEntryObservation != null).toByteArray(Charsets.UTF_8))
+                    zip.write(line(t.id, t.symbol, t.interval.label, t.strategyId, t.action.name, t.origin, iso(t.openedAt), t.openedAt, iso(t.closedAt), t.closedAt, iso(t.signalBarTime), t.signalBarTime, com.aurum.edge.core.EntryTimingEvidence.delayAfterBarCloseMs(t.openedAt, t.signalBarTime, t.interval), t.entry, t.exitPrice, t.initialStopLoss, t.stopLoss, t.takeProfit, t.pnlUsd, t.riskUsd, t.rMultiple, t.observedMfeR, t.observedMaeR, t.excursionFirstQuoteAt, t.excursionLastQuoteAt, t.exitReason, t.neuralEntryObservation != null).toByteArray(Charsets.UTF_8))
                 }
                 zip.closeEntry()
                 ZipFile(reportZip).use { source ->

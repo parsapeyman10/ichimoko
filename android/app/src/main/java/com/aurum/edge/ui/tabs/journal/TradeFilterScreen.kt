@@ -134,7 +134,7 @@ private fun FilterTradeRow(t: PaperTrade, onChart: (String) -> Unit) {
             Text("ورود ${fmt(t.entry)} · SL ${fmt(t.stopLoss)} · TP ${fmt(t.takeProfit)} · ریسک ثبت‌شده ${if (t.fixedRiskUsd > 0) fmt(t.fixedRiskUsd) else "نامعلوم"}$ · R:R ${fmt(t.riskReward)}", color = AurumColors.TextPrimary, fontSize = 11.sp)
             Text(t.techSnapshotLineFa, color = AurumColors.TextSecondary, fontSize = 11.sp)
             Text("فاز ${t.stateTrendPhaseCode.ifBlank { "نامعلوم" }} · الگو ${t.preEntry3CandleCategoryFa.ifBlank { "نامعلوم" }} · MFE ${fmt(t.mfeR.takeIf { it >= 0 })}R · MAE ${fmt(t.maeR.takeIf { it >= 0 })}R", color = AurumColors.TextSecondary, fontSize = 11.sp)
-            Text("خروج: ${t.exitReason?.takeIf { it.isNotBlank() } ?: "ثبت‌نشده"}\nدلیل نتیجه: ${t.outcomeReasonFa.ifBlank { "ثبت‌نشده" }}\nیادداشت: ${t.note.ifBlank { "ثبت‌نشده" }}", color = AurumColors.TextSecondary, fontSize = 11.sp)
+            Text("خروج: ${t.exitReason?.takeIf { it.isNotBlank() } ?: "ثبت‌نشده"}\nدلیل نتیجه: ${com.aurum.edge.core.TradeOutcomeExplainer.clarifyLegacyText(t.outcomeReasonFa.ifBlank { "ثبت‌نشده" })}\nیادداشت: ${t.note.ifBlank { "ثبت‌نشده" }}", color = AurumColors.TextSecondary, fontSize = 11.sp)
             OutlinedButton(onClick = { onChart(t.symbol) }) { Text("چارت نماد") }
         } else Text("برای جزئیات لمس کنید", color = AurumColors.TextSecondary, fontSize = 10.sp)
     }

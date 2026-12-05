@@ -3335,10 +3335,10 @@ private fun ClosedJournalTradeRow(
                     Text("گزارش قدیمی همهٔ نمادها ممکن است کندل نامرتبط داشته باشد؛ برای حذف اعداد و برچسب‌های نامطمئن بازخوانی کنید. کندل تاریخی اثبات تیک یا اجرای قفل نیست.", color = AurumColors.TextMuted, fontSize = 9.sp)
                     TextButton(onClick = onRefreshPath) { Text("بازخوانی مسیر کندل‌های این معامله") }
                     Text(
-                        text = trade.outcomeReasonFa.ifBlank {
+                        text = com.aurum.edge.core.TradeOutcomeExplainer.clarifyLegacyText(trade.outcomeReasonFa.ifBlank {
                             "اطلاعات ثبت‌شدهٔ همین معامله؛ مسیر کندل‌ها در دسترس نیست:\n" +
                                 com.aurum.edge.core.TradeOutcomeExplainer.explain(trade).textFa()
-                        },
+                        }),
                         color = AurumColors.TextSecondary,
                         fontSize = 10.sp,
                         lineHeight = 15.sp,
