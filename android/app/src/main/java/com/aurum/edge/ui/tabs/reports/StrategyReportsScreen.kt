@@ -1,5 +1,6 @@
 package com.aurum.edge.ui
 
+import android.app.DatePickerDialog
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
@@ -52,6 +53,8 @@ import com.aurum.edge.ui.theme.AurumColors
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
+import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,6 +94,14 @@ fun StrategyReportsScreen(viewModel: AurumViewModel) {
     var revision by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf("") }
     var confirmComprehensive by remember { mutableStateOf(false) }
+    var fromDateText by rememberSaveable { mutableStateOf(LocalDate.now(ZoneOffset.UTC).minusDays(30).toString()) }
+    var throughDateText by rememberSaveable { mutableStateOf(LocalDate.now(ZoneOffset.UTC).toString()) }
+    var currentOnly by rememberSaveable { mutableStateOf(false) }
+    fun pickDate(value: String, update: (String) -> Unit) {
+        val date = LocalDate.parse(value)
+        DatePickerDialog(context, { _, year, month, day -> update(LocalDate.of(year, month + 1, day).toString()) },
+            date.year, date.monthValue - 1, date.dayOfMonth).show()
+    }
     val inventory by produceState<ExperimentInventory?>(null, revision) {
         value = withContext(Dispatchers.IO) {
             ExperimentInventory(BacktestJobStore(context).list(), BacktestSessionStore(context).read(), StrategyReportExport.archives(context))
@@ -156,6 +167,27 @@ fun StrategyReportsScreen(viewModel: AurumViewModel) {
                 Button(onClick = { exportFile({ StrategyReportExport.create(context, settings, neural, trades) }, "application/zip") }) { Text("گزارش آزمایش‌ها ZIP") }
                 OutlinedButton(onClick = { revision++ }) { Text("بازخوانی") }
             }
+            Text("گزارش بازهٔ تاریخ ورود (UTC)", color = AurumColors.Gold, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedButton(onClick = { pickDate(fromDateText) { fromDateText = it } }) { Text("از $fromDateText", fontSize = 10.sp) }
+                OutlinedButton(onClick = { pickDate(throughDateText) { throughDateText = it } }) { Text("تا $throughDateText", fontSize = 10.sp) }
+            }
+            OutlinedButton(onClick = { currentOnly = !currentOnly }) {
+                Text(if (currentOnly) "✓ فقط استراتژی‌های موجود" else "همهٔ استراتژی‌ها", fontSize = 10.sp)
+            }
+            Button(onClick = {
+                val from = LocalDate.parse(fromDateText)
+                val through = LocalDate.parse(throughDateText)
+                if (through.isBefore(from)) message = "تاریخ پایان باید پس از شروع یا برابر آن باشد."
+                else exportFile({
+                    val store = viewModel.container.journalStore
+                    check(store.awaitShardMerge(120_000L)) { "ادغام ژورنال کامل نشد؛ دوباره تلاش کنید." }
+                    val ids = if (currentOnly) com.aurum.edge.core.JournalVisibleTrades.currentIds(viewModel.container.settingsStore.read().customStrategies.map { it.id }) else null
+                    val selected = com.aurum.edge.core.ReportDateRange.select(store.trades.value.toList(), from, through, ids)
+                    com.aurum.edge.data.DatedJournalExport.create(context, selected, from, through, currentOnly)
+                }, "application/zip")
+            }, modifier = Modifier.fillMaxWidth()) { Text("خروجی گزارش بازه ZIP") }
+            Text("بازه شامل روز اول و آخر بر اساس زمان ورود UTC است؛ معاملات باز و بک‌تست نیز می‌آیند. داده‌های خام و شبکه که قابل تفکیک تاریخی نیستند حذف می‌شوند؛ این خروجی بدون رمز است.", color = AurumColors.TextSecondary, fontSize = 10.sp)
             Button(onClick = { confirmComprehensive = true }, modifier = Modifier.fillMaxWidth()) { Text("خروجی جامع تحلیل معاملات و هوش ZIP") }
             Text("معاملات و ویژگی‌ها، شبکه و حافظه، تنظیمات مجاز، آرشیوها و داده‌های بازار موجود. کلید و رمز صادر نمی‌شود؛ دادهٔ ذخیره‌نشده ساخته نمی‌شود. خروجی بدون رمز و شخصی است.", color = AurumColors.TextSecondary, fontSize = 10.sp)
             if (message.isNotBlank()) Text(message, color = AurumColors.Gold, fontSize = 11.sp)
