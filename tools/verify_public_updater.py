@@ -1,8 +1,10 @@
-"""Anonymous, retryable audit of the actual published APK (no GitHub token needed)."""
+"""Audit published APK anonymously; optionally use CI authentication only for a rate-limited release list."""
 import argparse
 import hashlib
 import json
+import os
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from verify_apk_upgrade import MAX_APK_BYTES, inspect, verify
@@ -23,10 +25,35 @@ def get_json(url):
         return json.loads(body)
 
 
+def release_list(repo):
+    """Prefer the anonymous API, falling back only on explicit rate/access errors.
+
+    The token is sent solely to api.github.com, never to the public asset URLs. A fallback
+    does not prove that an unauthenticated client can list releases.
+    """
+    url = f'https://api.github.com/repos/{repo}/releases?per_page=10'
+    try:
+        return get_json(url)
+    except urllib.error.HTTPError as error:
+        token = os.environ.get('GH_TOKEN', '')
+        if error.code not in (403, 429) or not token:
+            raise
+        print('::warning title=Anonymous release list unavailable::Using authenticated release metadata; anonymous release-list discoverability remains unverified.', flush=True)
+        req = urllib.request.Request(url, headers={
+            'User-Agent': 'AurumEdge-public-updater-audit', 'Accept': 'application/vnd.github+json',
+            'Authorization': 'Bearer ' + token,
+        })
+        with urllib.request.urlopen(req, timeout=40) as response:
+            body = response.read(262145)
+            if len(body) > 262144:
+                raise ValueError('Release JSON is too large')
+            return json.loads(body)
+
+
 def audit(repo, version, code, certificate, output, sdk):
     tag = 'v' + version
     name = 'AurumEdge-' + tag + '.apk'
-    releases = get_json(f'https://api.github.com/repos/{repo}/releases?per_page=10')
+    releases = release_list(repo)
     release = next((r for r in releases if r['tag_name'] == tag and not r['draft'] and not r['prerelease']), None)
     if release is None:
         raise ValueError('New release not yet visible in anonymous updater list')
@@ -65,7 +92,7 @@ def audit(repo, version, code, certificate, output, sdk):
     verified = verify(report['previous'], actual, certificate=certificate,
                       version_code=code, version_name=version, require_newer=True)
     (output / 'public-updater-verification.json').write_text(json.dumps(verified, indent=2) + '\n')
-    print(f"::notice title=Anonymous signed APK verified::{tag} code={code} bytes={size} SHA-256={digest.hexdigest()} signer={certificate}")
+    print(f"::notice title=Public signed APK verified::{tag} code={code} bytes={size} SHA-256={digest.hexdigest()} signer={certificate}")
 
 
 def main():

@@ -41,7 +41,7 @@ object TradeOutcomeExplainer {
         fun titleFa(tag: String): String = when (tag) {
             HEAVY_KUMO -> "ورود با ابر ضخیم"
             KUMO_ENTRY -> "ورود داخل/چسبیده به ابر"
-            LATE_ENTRY -> "ورود دیرهنگام (دور از کیه‌جین)"
+            LATE_ENTRY -> "برچسب قدیمی: فاصله از کیجون؛ زمان‌بندی نامعلوم"
             FAR_FROM_KIJUN -> "فاصلهٔ زیاد از کیه‌جین"
             CHOP -> "بازار بی‌روند (ER پایین)"
             THIN_VOLUME -> "حجم زیر میانگین"
@@ -188,13 +188,12 @@ object TradeOutcomeExplainer {
             reasons += cloud.textFa() + "؛ نتیجهٔ این معامله به‌تنهایی علت را ثابت نمی‌کند."
         }
 
-        // ۴) فاصله از کیه‌جین = دیرآمدن
+        // Distance is an observation, not proof that the trend or signal was late.
         val distKijun = trade.stateDistKijunAtr
         if (distKijun >= 0.0) {
             if (distKijun >= 1.5) {
                 tags += Tags.FAR_FROM_KIJUN
-                tags += Tags.LATE_ENTRY
-                reasons += "فاصلهٔ ورود از کیه‌جین " + f(distKijun) + " ATR بود؛ برچسب ورود دیرهنگام برای بررسی."
+                reasons += "فاصلهٔ کندل سیگنال از کیجون " + f(distKijun) + " ATR ثبت شد؛ این فاصله به‌تنهایی دیر بودن ورود یا پایان روند را ثابت نمی‌کند."
             } else if (distKijun <= 0.6) {
                 reasons += "ورود نزدیک کیه‌جین (" + f(distKijun) + " ATR) بود؛ نقطهٔ ورود متعارف."
             }
@@ -308,12 +307,18 @@ object TradeOutcomeExplainer {
         if (trade.outcomeTags.isNotEmpty()) return trade.outcomeTags.filterNot { it in unverifiedPathTags }
         val tags = mutableListOf<String>()
         if (trade.stateKumoThicknessAtr >= 0.8) tags += Tags.HEAVY_KUMO
-        if (trade.stateDistKijunAtr >= 1.5) tags += Tags.LATE_ENTRY
+        if (trade.stateDistKijunAtr >= 1.5) tags += Tags.FAR_FROM_KIJUN
         if (trade.stateEr14 in 0.0..0.25) tags += Tags.CHOP
         if (trade.stateEr14 >= 0.45) tags += Tags.CLEAN_TREND
         if (trade.stateVolumeRatio20 in 0.0..0.8) tags += Tags.THIN_VOLUME
         return tags
     }
+
+    /** Display-only clarification for historical text; the saved journal is never rewritten. */
+    fun clarifyLegacyText(text: String): String = text.replace(
+        "ATR بود؛ برچسب ورود دیرهنگام برای بررسی.",
+        "ATR بود؛ فاصله به‌تنهایی دیر بودن ورود یا پایان روند را ثابت نمی‌کند.",
+    )
 
     /** خلاصهٔ فارسی الگوها برای نمایش در صفحهٔ هوش عصبی. */
     fun summaryFa(trades: List<PaperTrade>, minSamples: Int = 3): String {

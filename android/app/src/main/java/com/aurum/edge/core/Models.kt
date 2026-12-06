@@ -284,6 +284,11 @@ data class PaperTrade(
     val mfeR: Double = -1.0,
     /** بیشترین ضرر شناور بر حسب R تا لحظهٔ خروج (-۱ = محاسبه نشد). */
     val maeR: Double = -1.0,
+    /** Net-R extrema over accepted observed ticks only; null means not observed. */
+    val observedMfeR: Double? = null,
+    val observedMaeR: Double? = null,
+    val excursionFirstQuoteAt: Long? = null,
+    val excursionLastQuoteAt: Long? = null,
     /**
      * ── وضعیت بازار در لحظهٔ ورود (برای آموزش شبکهٔ عصبی) ─────────────────────
      *

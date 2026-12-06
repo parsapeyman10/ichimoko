@@ -1,7 +1,10 @@
 package com.aurum.edge.ui
 
+import android.app.DatePickerDialog
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +55,8 @@ import com.aurum.edge.ui.theme.AurumColors
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
+import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,6 +96,43 @@ fun StrategyReportsScreen(viewModel: AurumViewModel) {
     var revision by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf("") }
     var confirmComprehensive by remember { mutableStateOf(false) }
+    var replayText by remember { mutableStateOf("") }
+    val replayLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            replayText = "در حال بررسی CSV…"
+            replayText = try {
+                val result = withContext(Dispatchers.IO) {
+                    val text = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                        val buffer = CharArray(8192)
+                        val result = StringBuilder()
+                        while (true) {
+                            val count = reader.read(buffer)
+                            if (count < 0) break
+                            require(result.length + count <= 20_000_000) { "فایل بیش از حد بزرگ است" }
+                            result.append(buffer, 0, count)
+                        }
+                        result.toString()
+                    } ?: error("فایل باز نشد")
+                    com.aurum.edge.core.JournalCsvReplay.compare(com.aurum.edge.core.JournalCsvReplay.parse(text))
+                }
+                fun summary(m: com.aurum.edge.core.JournalCsvReplay.Metrics): String {
+                    fun f(x: Double?) = x?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "نامعلوم"
+                    val rate = if (m.wins + m.losses > 0) m.wins * 100.0 / (m.wins + m.losses) else null
+                    return "${m.count} معامله · برد ${f(rate)}٪ · PF ${f(m.pf)} · میانگین ${f(m.meanR)}R · افت ${f(m.drawdownR)}R"
+                }
+                "پیش: ${summary(result.before)}\nپس از فیلتر: ${summary(result.after)}\n${result.rejected} معامله کنار گذاشته شد."
+            } catch (e: Exception) { "خواندن بازپخش ناموفق: ${e.message ?: "خطای نامعلوم"}" }
+        }
+    }
+
+    var fromDateText by rememberSaveable { mutableStateOf(LocalDate.now(ZoneOffset.UTC).minusDays(30).toString()) }
+    var throughDateText by rememberSaveable { mutableStateOf(LocalDate.now(ZoneOffset.UTC).toString()) }
+    var currentOnly by rememberSaveable { mutableStateOf(false) }
+    fun pickDate(value: String, update: (String) -> Unit) {
+        val date = LocalDate.parse(value)
+        DatePickerDialog(context, { _, year, month, day -> update(LocalDate.of(year, month + 1, day).toString()) },
+            date.year, date.monthValue - 1, date.dayOfMonth).show()
+    }
     val inventory by produceState<ExperimentInventory?>(null, revision) {
         value = withContext(Dispatchers.IO) {
             ExperimentInventory(BacktestJobStore(context).list(), BacktestSessionStore(context).read(), StrategyReportExport.archives(context))
@@ -156,6 +198,30 @@ fun StrategyReportsScreen(viewModel: AurumViewModel) {
                 Button(onClick = { exportFile({ StrategyReportExport.create(context, settings, neural, trades) }, "application/zip") }) { Text("گزارش آزمایش‌ها ZIP") }
                 OutlinedButton(onClick = { revision++ }) { Text("بازخوانی") }
             }
+            OutlinedButton(onClick = { replayLauncher.launch(arrayOf("text/*", "application/csv", "application/octet-stream")) }, modifier = Modifier.fillMaxWidth()) { Text("مقایسهٔ توصیفی journal_trades.csv") }
+            Text("فقط معاملات بسته با ریسک مدل فعلی معتبر و دادهٔ غیر بک‌تست؛ ترتیب سیگنال هم‌زمان تقریبی است. مقایسهٔ ۹–۱۵ UTC، نمادهای منتخب و سقف ۳ پوزیشن است. تغییر هدف، ریسک نصف، cooldown، ضرر روزانه و سیگنال ردشده بازسازی نمی‌شوند؛ نتیجه عملکرد فرضی واقعی نیست.", color = AurumColors.TextSecondary, fontSize = 10.sp)
+            if (replayText.isNotBlank()) Text(replayText, color = AurumColors.Gold, fontSize = 10.sp)
+            Text("گزارش بازهٔ تاریخ ورود (UTC)", color = AurumColors.Gold, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedButton(onClick = { pickDate(fromDateText) { fromDateText = it } }) { Text("از $fromDateText", fontSize = 10.sp) }
+                OutlinedButton(onClick = { pickDate(throughDateText) { throughDateText = it } }) { Text("تا $throughDateText", fontSize = 10.sp) }
+            }
+            OutlinedButton(onClick = { currentOnly = !currentOnly }) {
+                Text(if (currentOnly) "✓ فقط استراتژی‌های موجود" else "همهٔ استراتژی‌ها", fontSize = 10.sp)
+            }
+            Button(onClick = {
+                val from = LocalDate.parse(fromDateText)
+                val through = LocalDate.parse(throughDateText)
+                if (through.isBefore(from)) message = "تاریخ پایان باید پس از شروع یا برابر آن باشد."
+                else exportFile({
+                    val store = viewModel.container.journalStore
+                    check(store.awaitShardMerge(120_000L)) { "ادغام ژورنال کامل نشد؛ دوباره تلاش کنید." }
+                    val ids = if (currentOnly) com.aurum.edge.core.JournalVisibleTrades.currentIds(viewModel.container.settingsStore.read().customStrategies.map { it.id }) else null
+                    val selected = com.aurum.edge.core.ReportDateRange.select(store.trades.value.toList(), from, through, ids)
+                    com.aurum.edge.data.DatedJournalExport.create(context, selected, from, through, currentOnly)
+                }, "application/zip")
+            }, modifier = Modifier.fillMaxWidth()) { Text("خروجی گزارش بازه ZIP") }
+            Text("بازه شامل روز اول و آخر بر اساس زمان ورود UTC است؛ معاملات باز و بک‌تست نیز می‌آیند. داده‌های خام و شبکه که قابل تفکیک تاریخی نیستند حذف می‌شوند؛ این خروجی بدون رمز است.", color = AurumColors.TextSecondary, fontSize = 10.sp)
             Button(onClick = { confirmComprehensive = true }, modifier = Modifier.fillMaxWidth()) { Text("خروجی جامع تحلیل معاملات و هوش ZIP") }
             Text("معاملات و ویژگی‌ها، شبکه و حافظه، تنظیمات مجاز، آرشیوها و داده‌های بازار موجود. کلید و رمز صادر نمی‌شود؛ دادهٔ ذخیره‌نشده ساخته نمی‌شود. خروجی بدون رمز و شخصی است.", color = AurumColors.TextSecondary, fontSize = 10.sp)
             if (message.isNotBlank()) Text(message, color = AurumColors.Gold, fontSize = 11.sp)

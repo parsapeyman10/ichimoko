@@ -104,9 +104,17 @@ class TradeOutcomeExplainerTest {
         val t = trade(exit = 99.0, pnl = -5.0, kumoThicknessAtr = 1.2, distKijunAtr = 2.4)
         val explanation = TradeOutcomeExplainer.explain(t)
         assertTrue(TradeOutcomeExplainer.Tags.HEAVY_KUMO in explanation.tags)
-        assertTrue(TradeOutcomeExplainer.Tags.LATE_ENTRY in explanation.tags)
+        assertFalse(TradeOutcomeExplainer.Tags.LATE_ENTRY in explanation.tags)
+        assertTrue(TradeOutcomeExplainer.Tags.FAR_FROM_KIJUN in explanation.tags)
         assertTrue(explanation.reasonsFa.any { it.contains("ابر لحظهٔ ورود ضخیم") })
-        assertTrue(explanation.reasonsFa.any { it.contains("ورود دیرهنگام") })
+        assertTrue(explanation.reasonsFa.any { it.contains("دیر بودن ورود") })
+        assertFalse(explanation.textFa().contains("برچسب ورود دیرهنگام"))
+        val old = t.copy(outcomeTags = listOf(TradeOutcomeExplainer.Tags.LATE_ENTRY))
+        assertEquals(listOf(TradeOutcomeExplainer.Tags.LATE_ENTRY), TradeOutcomeExplainer.tagsOf(old))
+        assertTrue(TradeOutcomeExplainer.Tags.titleFa(TradeOutcomeExplainer.Tags.LATE_ENTRY).contains("نامعلوم"))
+        val oldText = "فاصلهٔ ورود از کیه‌جین 2.40 ATR بود؛ برچسب ورود دیرهنگام برای بررسی."
+        assertFalse(TradeOutcomeExplainer.clarifyLegacyText(oldText).contains("برچسب ورود دیرهنگام"))
+        assertTrue(TradeOutcomeExplainer.clarifyLegacyText(oldText).contains("ثابت نمی‌کند"))
         assertTrue(explanation.textFa().contains("دورهٔ خنک‌شدن"))
     }
 
