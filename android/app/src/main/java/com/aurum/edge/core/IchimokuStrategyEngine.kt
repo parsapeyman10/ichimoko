@@ -3437,12 +3437,13 @@ object IchimokuStrategyEngine {
         }
         val cond1Passed = stratKumoOk && trigKumoOk && macroKumoOk
         val cond1Detail = buildString {
-            append("${config.triggerInterval.label}/${config.strategyInterval.label}: ")
-            append(if (stratSnap.isPriceAboveKumo) "بالای کومو (${stratSnap.kumoTop})" else if (stratSnap.isPriceBelowKumo) "زیر کومو (${stratSnap.kumoBottom})" else "داخل کومو")
-            macroSnap?.let { m ->
-                append(" · ${config.macroInterval.label}: ")
-                append(if (m.isPriceAboveKumo) "بالای کومو" else if (m.isPriceBelowKumo) "زیر کومو" else "داخل کومو")
-            }
+            append(ConditionEvidenceText.cloud(config.strategyInterval.label, stratSnap.close, stratSnap.kumoBottom, stratSnap.kumoTop))
+            append(" · ")
+            append(ConditionEvidenceText.cloud(config.triggerInterval.label, trigSnap.close, trigSnap.kumoBottom, trigSnap.kumoTop))
+            append(" · ")
+            if (!effectiveConfig.requireHigherTfAlignment) append("${config.macroInterval.label}: بررسی اجباری خاموش")
+            else if (macroSnap == null) append("${config.macroInterval.label}: داده موجود نیست؛ در این شرط عبور پیش‌فرض")
+            else append(ConditionEvidenceText.cloud(config.macroInterval.label, macroSnap.close, macroSnap.kumoBottom, macroSnap.kumoTop) + "؛ عبور در صورت نبود ابر مخالف")
         }
 
         // ── Check 2: Sanyaku 5-Line Order (Price > Tenkan >= Kijun > Kumo) ─────
@@ -3451,11 +3452,10 @@ object IchimokuStrategyEngine {
         } else {
             stratSnap.sanyakuBearishOrder && trigSnap.sanyakuBearishOrder
         }
-        val cond2Detail = if (isLong) {
-            "قیمت > تنکان (${trigSnap.tenkan}) ≥ کیجون (${trigSnap.kijun}) > کومو (${trigSnap.kumoTop})"
-        } else {
-            "قیمت < تنکان (${trigSnap.tenkan}) ≤ کیجون (${trigSnap.kijun}) < کومو (${trigSnap.kumoBottom})"
-        }
+        val cond2Detail = listOf(
+            ConditionEvidenceText.order(config.strategyInterval.label, isLong, stratSnap.close, stratSnap.tenkan, stratSnap.kijun, stratSnap.kumoBottom, stratSnap.kumoTop, stratSnap.atr14),
+            ConditionEvidenceText.order(config.triggerInterval.label, isLong, trigSnap.close, trigSnap.tenkan, trigSnap.kijun, trigSnap.kumoBottom, trigSnap.kumoTop, trigSnap.atr14),
+        ).joinToString("\n")
 
         // ── Check 3: Tenkan / Kijun Koten-Gyakuten & Dynamic Equilibrium Slope ──
         val tkAligned = if (isLong) {
@@ -3992,12 +3992,8 @@ object IchimokuStrategyEngine {
             runnerArmedAbove3R = false,
         )
 
-        val cond12Detail = buildString {
-            append(String.format(Locale.US, "عدد مناسب R:R = 1:%.2f (%s · بازه مجاز 1.5..3.0)", rr, selectedWaveLabel))
-            append(" · فرمول: $rewardDistSniper ÷ $riskDistSniper")
-            append(" · 🔒 حد ضرر ثابت ساختاری")
-            append(" · 🛡️ ${guardedPlan.verdict.badgeFa}")
-        }
+        val cond12Detail = ConditionEvidenceText.ratio(rr, rewardDistSniper, riskDistSniper, obstacleClear, guardedPlan.isUsable) +
+            " · هدف: $selectedWaveLabel · حد ضرر ساختاری · ${guardedPlan.verdict.badgeFa}"
 
         // ── Check 13: Directional Efficiency Ratio (Kaufman ER) & Anti-Chop Filter ──
         val cond13Detail = String.format(
@@ -4242,7 +4238,13 @@ object IchimokuStrategyEngine {
         val entryPathFa = if (readiness == StrategyReadinessState.SIGNAL_BUY ||
             readiness == StrategyReadinessState.SIGNAL_SELL
         ) {
-            "هم‌گرایی مکتبی ${round2(bookGate.totalScorePct)}٪ + ماشه ${effectiveTriggerType.titleFa} → ورود در ${round2(sniperOptimal)}"
+            val path = when {
+                compressionEntry -> "فشردگی–انبساط"
+                allConditionsPassed && triggerFired -> "همهٔ شروط و ماشه"
+                bookGate.fires && triggerFired -> "هم‌گرایی مکتبی ${round2(bookGate.totalScorePct)}٪"
+                else -> "مسیر نامشخص"
+            }
+            "$path + ماشه ${effectiveTriggerType.titleFa} → ورود پیشنهادی ${round2(sniperOptimal)}"
         } else {
             ""
         }
