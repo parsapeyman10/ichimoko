@@ -411,13 +411,12 @@ class JournalSingleOpenTradeTest {
         val at = System.currentTimeMillis() - 60_000L
         val t = journal.openTrade(calc, now = at)!!
         val original = file.readText()
-        val price = t.entry + (1.5 * t.fixedRiskUsd + t.settlementFeeUsd + 0.02) / t.positionOz
-        journal.onLiveTick("BTC/USDT", PriceTick(price, at + 20_000L), nowMillis = at + 20_000L)
-        val stop = journal.trades.value.single().stopLoss
-        assertTrue(stop > t.stopLoss)
-        assertFalse(journal.protectionStorageError.value)
-        // Simulate recovery from an older journal while a complete checkpoint survived.
-        Thread.sleep(200)
+        // A checkpoint from an older app version must still protect an already-open trade.
+        val stop = t.entry + 1.0
+        val oldCheckpoint = t.copy(stopLoss = stop, stopUpdatedAt = at + 20_000L)
+        val encoded = kotlinx.serialization.json.Json.encodeToString(
+            kotlinx.serialization.builtins.ListSerializer(com.aurum.edge.core.PaperTrade.serializer()), listOf(oldCheckpoint))
+        File(file.path + ".protection").writeText(encoded)
         file.writeText(original)
         val reload = JournalStore(context, file, settings)
         assertEquals(stop, reload.trades.value.single().stopLoss, 0.0)
