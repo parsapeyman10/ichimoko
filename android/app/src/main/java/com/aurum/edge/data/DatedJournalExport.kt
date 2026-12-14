@@ -33,6 +33,11 @@ object DatedJournalExport {
                             val entry = source.getEntry(name) ?: error("missing $name")
                             zip.putNextEntry(ZipEntry(name)); source.getInputStream(entry).use { it.copyTo(zip) }; zip.closeEntry()
                         }
+                        zip.putNextEntry(ZipEntry("neural_trace_audit.json"))
+                        val audit = com.aurum.edge.core.NeuralTraceReport.build(trades)
+                        val auditJson = Json { prettyPrint = true; encodeDefaults = true }
+                        zip.write(auditJson.encodeToString(com.aurum.edge.core.NeuralTraceReport.Report.serializer(), audit).toByteArray(Charsets.UTF_8))
+                        zip.closeEntry()
                         zip.putNextEntry(ZipEntry("scope.json"))
                         zip.write(JSONObject().put("fromUtc", from.toString()).put("throughUtcInclusive", through.toString())
                             .put("dateField", "openedAt").put("currentStrategiesOnly", currentOnly).put("tradeCount", trades.size)
