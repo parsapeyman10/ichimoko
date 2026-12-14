@@ -2392,25 +2392,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                         report = matchingReport.copy(livePrice = px),
                         config = stratConfig,
                     )
-                    if (preserveUpdate != null && preserveUpdate.updatedStopLoss != null) {
-                        val stageNote = when (preserveUpdate.stopStageTag) {
-                            "BE" -> "${IchimokuStrategyEngine.BE_TAG_MARK} ریسک‌فری در ${preserveUpdate.lockedRMultiple}R"
-                            "TRAIL" -> "${IchimokuStrategyEngine.TRAIL_TAG_MARK} سود خالص محافظت‌شده ${String.format(Locale.US, "%.2f", preserveUpdate.lockedRMultiple)}R"
-                            else -> preserveUpdate.stageTitleFa
-                        }
-                        val ratcheted = container.journalStore.updateTradeStopLoss(
-                            tradeId = openTrade.id,
-                            newStopLoss = preserveUpdate.updatedStopLoss,
-                            stageNote = stageNote,
-                            newTakeProfit = preserveUpdate.updatedTakeProfit,
-                            allowRatchet = true,
-                            updatedAt = decisionNow,
-                            observedQuote = quote,
-                        )
-                        if (ratcheted != null) {
-                            _toast.value = "${preserveUpdate.stageTitleFa}: ${openTrade.symbol} (${openTrade.interval.label})"
-                        }
-                    }
+                    // Preserve the separate profitable-exit decision, but never move SL/TP.
                     if (preserveUpdate != null && preserveUpdate.shouldCloseImmediatelyInProfit) {
                         val exitP = preserveUpdate.closePrice ?: matchingReport.livePrice
                         container.journalStore.closeTradeAtPrice(

@@ -608,32 +608,9 @@ class JournalStore(
         // مسیر پیش‌فرض: قفل حد ضرر ساختاری اولیه (بدون تغییر R:R).
         // مسیر `allowRatchet` (Preserve Mode): حد ضرر فقط در جهت سود جابه‌جا می‌شود و
         // حد سود/ R:R اولیه دست‌نخورده می‌ماند.
-        if (allowRatchet) {
-            // قانون قفل: حد ضرر فقط «بهتر» می‌شود و هرگز عقب برنمی‌گردد.
-            val current = target.stopLoss
-            val ratcheted = when (target.action) {
-                SignalAction.BUY -> newStopLoss > current
-                SignalAction.SELL -> newStopLoss < current
-                else -> false
-            }
-            if (!ratcheted) return null
-            val modified = target.copy(
-                stopLoss = newStopLoss,
-                initialStopLoss = target.initialStopLoss ?: target.stopLoss,
-                stopUpdatedAt = updatedAt.takeIf { it >= target.openedAt },
-                stopObservations = com.aurum.edge.core.StopObservationPolicy.append(target,
-                    com.aurum.edge.core.StopObservation("STOP_UPDATE", updatedAt,
-                        quoteAt = observedQuote?.at, quotePrice = observedQuote?.price,
-                        quoteProvider = observedQuote?.provider?.take(80), previousStop = current,
-                        actualStop = newStopLoss,
-                        pnlAtStopUsd = RiskAndCalendarEngine.computeExitPnlUsd(target, newStopLoss).second,
-                        status = "STRUCTURAL")),
-                takeProfit = newTakeProfit ?: target.takeProfit,
-                note = updatedNote,
-            )
-            persist(_trades.value.map { if (it.id == tradeId) modified else it })
-            return modified
-        }
+        // User requested no automatic break-even or trailing stop updates.
+        // Keep existing active stops for positions already open; never loosen them on upgrade.
+        if (allowRatchet) return null
 
         val fixedInitSl = target.initialStopLoss ?: target.stopLoss
         if (target.stopLoss != fixedInitSl) return null
@@ -727,7 +704,6 @@ class JournalStore(
             return emptyList()
         }
         val triggered = mutableListOf<AutoExitEvaluation>()
-        var protectedAny = false
         var excursionChanged = false
         val closedTradesForAlarm = mutableListOf<Pair<PaperTrade, Boolean>>()
         val updated = current.map { trade ->
@@ -763,37 +739,17 @@ class JournalStore(
                     closedTradesForAlarm += explained to isProfitableClose
                     explained
                 } else {
-                    val validLiveTick = tick.at <= nowMillis && nowMillis - tick.at <= 60_000L &&
-                        !com.aurum.edge.core.MarketHours.closedFor(symbol, nowMillis)
-                    val stop = if (validLiveTick) com.aurum.edge.core.ProfitLockPolicy.breakEvenStop(observed, tick) else null
-                    if (stop == null) observed else {
-                        protectedAny = true
-                        val note = "${IchimokuStrategyEngine.BE_TAG_MARK} حد ضرر سربه‌سر خالص پس از ۱٫۵R؛ اجرا در گپ تضمین نیست"
-                        observed.copy(stopLoss = stop, initialStopLoss = trade.initialStopLoss ?: trade.stopLoss,
-                            stopUpdatedAt = tick.at, note = "${trade.note} · $note".trim(' ', '·'),
-                            netBreakEvenObservedAt = tick.at,
-                            stopObservations = com.aurum.edge.core.StopObservationPolicy.append(trade,
-                                com.aurum.edge.core.StopObservation("STOP_UPDATE", nowMillis,
-                                    quoteAt = tick.at, quotePrice = tick.price, quoteProvider = tick.provider?.take(80),
-                                    previousStop = trade.stopLoss, actualStop = stop,
-                                    pnlAtStopUsd = RiskAndCalendarEngine.computeExitPnlUsd(trade, stop).second,
-                                    status = "NET_BREAK_EVEN")))
-                    }
+                    // The current stop stays unchanged; SL/TP evaluation above remains active.
+                    observed
                 }
             }
         }
-        if (excursionChanged && !protectedAny && triggered.isEmpty()) {
+        if (excursionChanged && triggered.isEmpty()) {
             _trades.value = updated
             if (nowMillis - lastExcursionCheckpointAt >= 30_000L) {
                 lastExcursionCheckpointAt = nowMillis
                 ioScope.launch { synchronized(this@JournalStore) { persist(_trades.value) } }
             }
-        }
-        if (protectedAny && triggered.isEmpty()) {
-            // Durable checkpoint first; full journal and backups still run off the tick path.
-            _protectionStorageError.value = !checkpointProtection(updated)
-            _trades.value = ensureSequentialTradeNumbers(updated)
-            ioScope.launch { synchronized(this@JournalStore) { persist(_trades.value) } }
         }
         if (triggered.isNotEmpty()) {
             persist(updated)

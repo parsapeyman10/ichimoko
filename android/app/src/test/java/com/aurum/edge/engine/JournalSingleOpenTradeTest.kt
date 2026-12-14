@@ -335,7 +335,9 @@ class JournalSingleOpenTradeTest {
         )!!
         val at = System.currentTimeMillis() - 60_000L
         val opened = journal.openTrade(calc, now = at)!!
-        val moved = journal.updateTradeStopLoss(opened.id, 102.0, "🔒 STRUCT test", allowRatchet = true, updatedAt = at + 10_000L)!!
+        // Simulate a previously persisted stop from a version that allowed trailing.
+        val moved = opened.copy(stopLoss = 102.0, stopUpdatedAt = at + 10_000L)
+        journal.addTrade(moved)
         val reload = JournalStore(context, File(context.filesDir, "active_stop_reload.json"), settings)
         val restored = reload.trades.value.single()
         assertEquals(moved.stopLoss, restored.stopLoss, 0.0)
@@ -349,7 +351,7 @@ class JournalSingleOpenTradeTest {
     }
 
     @Test
-    fun tickAtThresholdMovesTheStopImmediatelyAndNeverBackwards() {
+    fun tickAtThresholdKeepsStopFixedAndRejectsRatchet() {
         val (journal, _) = freshJournal("tick_break_even.json")
         val calc = RiskAndCalendarEngine.calculatePosition(
             symbolInput = "BTC/USDT", accountBalance = 100_000.0, riskPercent = 0.1,
@@ -362,10 +364,12 @@ class JournalSingleOpenTradeTest {
         val tick = PriceTick(thresholdPrice, at + 20_000L)
         journal.onLiveTick("BTC/USDT", tick, nowMillis = tick.at)
         val protected = journal.trades.value.single()
-        assertTrue(protected.stopLoss > opened.entry)
-        assertTrue(RiskAndCalendarEngine.computeExitPnlUsd(protected, protected.stopLoss).second >= 0.01)
+        assertEquals(opened.stopLoss, protected.stopLoss, 0.0)
+        assertNull(protected.netBreakEvenObservedAt)
+        assertNull(journal.updateTradeStopLoss(opened.id, opened.entry + 1.0, "forward", allowRatchet = true))
         assertNull(journal.updateTradeStopLoss(opened.id, opened.stopLoss, "backwards", allowRatchet = true))
-        assertNull(journal.repairOpenTradePlan(opened.id, opened.stopLoss, opened.takeProfit, "repair"))
+        val stopTick = PriceTick(opened.stopLoss, at + 30_000L)
+        assertEquals(1, journal.onLiveTick("BTC/USDT", stopTick, nowMillis = stopTick.at).size)
     }
 
     @Test

@@ -1181,7 +1181,7 @@ internal fun BaseStrategyRefinementPanel(
         RuleToggleRow("ماشه ۱: پولبک کیجون/تنکان/S-Point", enablePullback) { enablePullback = it }
         RuleToggleRow("ماشه ۲: شکست کومو و سقف چیکو", enableBreakout) { enableBreakout = it }
         RuleToggleRow(
-            "حفاظت: سربه‌سر خالص پس از +۱٫۵R؛ سپس تریل ساختاری با فضای نوسان",
+            "حد ضرر فعال ثابت می‌ماند؛ جابه‌جایی خودکار غیرفعال است",
             enablePreserve,
         ) { enablePreserve = it }
 

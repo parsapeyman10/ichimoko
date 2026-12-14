@@ -474,26 +474,9 @@ class RiskAndCalendarEngineTest {
         )
         assertEquals(3.0, updatedAttempt.riskReward, 1e-4)
 
-        // مسیر ratchet فقط در جهت سود و فقط تا زیر نقطهٔ ورود مجاز است.
-        val ratchet = journal.updateTradeStopLoss(
-            tradeId = opened.id,
-            newStopLoss = 67_500.0,
-            stageNote = "${IchimokuStrategyEngine.BE_TAG_MARK} ریسک‌فری",
-            allowRatchet = true,
-        )
-        assertNotNull("ریسک‌فری در سود باید پذیرفته شود", ratchet)
-        assertEquals(67_500.0, ratchet!!.stopLoss, 1e-4)
-        assertEquals("حد ضرر اولیه برای محاسبهٔ ۱R حفظ می‌شود", 67_000.0, ratchet.initialStopLoss ?: 0.0, 1e-4)
-        // تلاش برای عقب‌بردن حد ضرر (بدتر از حد ضرر فعلی) رد می‌شود.
-        assertNull(
-            "حد ضرر هرگز نباید به عقب برگردد",
-            journal.updateTradeStopLoss(
-                tradeId = opened.id,
-                newStopLoss = 67_200.0,
-                stageNote = "تلاش برای عقب‌بردن حد ضرر",
-                allowRatchet = true,
-            ),
-        )
+        // Automatic stop movement is disabled even for an improved stop.
+        assertNull(journal.updateTradeStopLoss(opened.id, 67_500.0, "ratchet", allowRatchet = true))
+        assertEquals(67_000.0, journal.trades.value.first { it.id == opened.id }.stopLoss, 1e-4)
 
         val preserveEval = IchimokuStrategyEngine.evaluateOpenTradeManagement(
             trade = opened,

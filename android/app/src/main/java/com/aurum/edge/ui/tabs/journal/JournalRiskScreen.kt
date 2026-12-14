@@ -2434,7 +2434,7 @@ private fun AutoMonitoredOpenTradesCard(
                                 color = AurumColors.Cyan,
                             )
                             Text(
-                                text = "🛡️ پس از تیک تازه با سود خالص حداقل ۱٫۵R، حد فعال به سربه‌سر خالص منتقل می‌شود؛ سپس تریل ساختاری فقط بهبود می‌یابد. سود جاری با سود محافظت‌شده یکی نیست؛ در قطعی یا گپ خروج تضمین ندارد.",
+                                text = "🛡️ جابه‌جایی خودکار حد ضرر غیرفعال است؛ حد فعال فعلی معامله حفظ می‌شود. در قطعی یا گپ، خروج در قیمت حد ضرر تضمین ندارد.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = AurumColors.Gold,
                             )
