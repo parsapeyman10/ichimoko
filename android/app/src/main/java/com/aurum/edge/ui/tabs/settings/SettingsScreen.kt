@@ -229,7 +229,7 @@ fun SettingsScreen(
                             if (com.aurum.edge.data.SymbolCalibrationPreferences.setEnabled(context, enabled)) symbolCalibrationEnabled = enabled
                         })
                     }
-                    Text("پیش‌فرض خاموش؛ فقط ورود خودکار Paper. انتخاب آموزش/ارزیابی زمانی مثبت می‌خواهد؛ دادهٔ ناکافی یعنی بدون محدودیت تازه. محافظ‌ها باقی می‌مانند. نتیجه سود را تضمین نمی‌کند.", color = AurumColors.TextSecondary, fontSize = 11.sp)
+                    Text("پیش‌فرض خاموش؛ فقط ورود خودکار Paper. یک معامله در هر روز برای هر ترکیب؛ حداقل ۱۲ روز آموزش و ۶ روز ارزیابی ۳۰ روز اخیر، هر دو با میانگین R مثبت. دادهٔ ناکافی یعنی بدون محدودیت تازه. این روش آماری است نه آموزش شبکه؛ محافظ‌ها باقی می‌مانند و سود تضمین نیست.", color = AurumColors.TextSecondary, fontSize = 11.sp)
                 }
                 // ۱. تنظیمات ربات معامله‌گر خودکار و پایش بک‌گراند ۲۴/۷
                 SectionCard(
