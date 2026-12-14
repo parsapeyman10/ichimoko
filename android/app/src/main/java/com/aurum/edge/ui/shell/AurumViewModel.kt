@@ -737,7 +737,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
             val pnlStr = String.format(Locale.US, "%s$%.2f", if (first.netPnlUsd >= 0) "+" else "", first.netPnlUsd)
             val msg = when {
                 first.kind == AutoExitKind.TAKE_PROFIT -> "🎯 معامله ${first.symbol} با برخورد به حد سود (TP) بسته شد ($pnlStr)"
-                first.netPnlUsd > 0.0 -> "🛡️ معامله ${first.symbol} با قفل سود هوشمند در روند بسته شد ($pnlStr)"
+                first.netPnlUsd > 0.0 -> "🛡️ معامله ${first.symbol} در حد فعال با سود بسته شد ($pnlStr)"
                 else -> "🛑 معامله ${first.symbol} با برخورد به حد ضرر (SL) بسته شد ($pnlStr)"
             }
             _toast.value = msg
