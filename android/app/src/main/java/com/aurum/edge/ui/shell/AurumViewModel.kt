@@ -1179,7 +1179,19 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
             _toast.value = "⛔ بازار $normSym بسته است؛ ورود خودکار انجام نشد"
             return
         }
+        val routingSettings = settings.value
+        val knownIds = BitcoinStrategyModel.entries.map { it.id }.toSet() + routingSettings.customStrategies.map { it.id }
+        val activeIds = if (!routingSettings.runAllStrategiesSimultaneously) setOf(routingSettings.selectedBitcoinStrategyId)
+            else routingSettings.enabledStrategyIds.intersect(knownIds).ifEmpty { knownIds }
+        val calibration = if (automatic && container.journalStore.shardsMerged.value &&
+            com.aurum.edge.data.SymbolCalibrationPreferences.enabled(container.appContext))
+            com.aurum.edge.core.ProspectiveSymbolCalibration.select(trades.value.filter { it.strategyId in activeIds }, normSym, now) else null
+        if (automatic && !com.aurum.edge.core.ProspectiveSymbolCalibration.allows(calibration, strategyId, now)) {
+            _toast.value = "⛔ کالیبراسیون $normSym: ${calibration!!.strategyId} در بازهٔ ${calibration.startHourUtc} تا ${calibration.startHourUtc + 4} UTC انتخاب شده؛ Paper، نه تضمین سود."
+            return
+        }
         val preferred = com.aurum.edge.core.SessionEntryPolicy.preferred(trades.value, normSym, strategyId, now)
+        val calibrationNote = calibration?.let { "کالیبراسیون Paper: ${it.strategyId} ${it.startHourUtc}–${it.startHourUtc + 4} UTC · آموزش ${it.trainDays} روز · ارزیابی ${it.validationDays} روز" } ?: "کالیبراسیون فعال/دادهٔ کافی نامعلوم یا خاموش"
         val sessionNote = preferred?.let { "سشن تاریخی برتر ${it.labelFa} (${it.rSamples} نمونه؛ مشاهده‌ای)" } ?: "سشن تاریخی اختصاصی نامعلوم"
         if (signalBarTime != null && EntrySafetyGate.isSignalStale(signalBarTime, entryInterval, now)) {
             _toast.value = "⛔ سیگنال پیش از ثبت معامله کهنه شده است؛ لطفاً دوباره ارزیابی کنید"
@@ -1266,7 +1278,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
         val ratingNote = ratingDecision.reasonFa.replace("ورود مسدود شد.", "هشدار؛ منع پیش‌بینی اعمال نشد.")
         val openedRaw = container.journalStore.openTrade(
             calc = calc,
-            note = "$effectiveNote · $cloudNote · سنجش وزنی ۱H/۴H (۴۰٪/۶۰٪): ${weightedRating?.let { String.format(Locale.US, "%.2f", it) } ?: "نامعلوم"} · $ratingNote · ${quality.textFa()} · $sessionNote".trim(' ', '·'),
+            note = "$effectiveNote · $cloudNote · سنجش وزنی ۱H/۴H (۴۰٪/۶۰٪): ${weightedRating?.let { String.format(Locale.US, "%.2f", it) } ?: "نامعلوم"} · $ratingNote · ${quality.textFa()} · $sessionNote · $calibrationNote".trim(' ', '·'),
             now = now,
             entryInterval = entryInterval,
             strategyId = strategyId,

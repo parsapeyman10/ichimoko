@@ -38,6 +38,21 @@ object DatedJournalExport {
                         val auditJson = Json { prettyPrint = true; encodeDefaults = true }
                         zip.write(auditJson.encodeToString(com.aurum.edge.core.NeuralTraceReport.Report.serializer(), audit).toByteArray(Charsets.UTF_8))
                         zip.closeEntry()
+                        zip.putNextEntry(ZipEntry("symbol_calibration_preview.json"))
+                        val preview = org.json.JSONArray()
+                        for (symbol in com.aurum.edge.core.V1Universe.allSymbols) {
+                            val c = com.aurum.edge.core.ProspectiveSymbolCalibration.select(trades, symbol, now)
+                            preview.put(JSONObject().put("symbol", symbol).put("status", if (c == null) "INSUFFICIENT_OR_UNVALIDATED" else "VALIDATED_HISTORICAL_CANDIDATE")
+                                .put("strategy", c?.strategyId ?: JSONObject.NULL).put("startHourUtc", c?.startHourUtc ?: JSONObject.NULL)
+                                .put("endHourUtcExclusive", c?.startHourUtc?.plus(4) ?: JSONObject.NULL)
+                                .put("trainDays", c?.trainDays ?: JSONObject.NULL).put("validationDays", c?.validationDays ?: JSONObject.NULL)
+                                .put("trainMeanR", c?.trainMeanR ?: JSONObject.NULL).put("validationMeanR", c?.validationMeanR ?: JSONObject.NULL))
+                        }
+                        zip.write(JSONObject().put("asOfUtcMs", now)
+                            .put("featureEnabled", SymbolCalibrationPreferences.enabled(context))
+                            .put("scope", "selected journal only, not necessarily current execution state")
+                            .put("warningFa", "پیش‌نمایش صرفاً بر مبنای معاملات انتخاب‌شده در این خروجی است؛ تصمیم واقعی از کل ژورنال در لحظه ورود استفاده می‌کند. اعتبارسنجی تکراری مستقل نهایی نیست، سود تضمین نمی‌شود.")
+                            .put("candidates", preview).toString(2).toByteArray(Charsets.UTF_8)); zip.closeEntry()
                         zip.putNextEntry(ZipEntry("scope.json"))
                         zip.write(JSONObject().put("fromUtc", from.toString()).put("throughUtcInclusive", through.toString())
                             .put("dateField", "openedAt").put("currentStrategiesOnly", currentOnly).put("tradeCount", trades.size)

@@ -91,6 +91,7 @@ fun SettingsScreen(
     val neuralState by viewModel.neuralState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
+    var symbolCalibrationEnabled by remember { mutableStateOf(com.aurum.edge.data.SymbolCalibrationPreferences.enabled(context)) }
     var subTab by rememberSaveable { mutableIntStateOf(0) }
     var showAddModelForm by rememberSaveable { mutableStateOf(false) }
     var pendingRingtoneTarget by remember { mutableStateOf<TradeAlarmKind?>(null) }
@@ -221,6 +222,15 @@ fun SettingsScreen(
 
         when (subTab) {
             0 -> {
+                SectionCard(title = "کالیبراسیون عملی Paper برای هر نماد", initiallyExpanded = true) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("انتخاب استراتژی و بازهٔ چهار ساعته UTC", color = AurumColors.TextPrimary, modifier = Modifier.weight(1f))
+                        Switch(checked = symbolCalibrationEnabled, onCheckedChange = { enabled ->
+                            if (com.aurum.edge.data.SymbolCalibrationPreferences.setEnabled(context, enabled)) symbolCalibrationEnabled = enabled
+                        })
+                    }
+                    Text("پیش‌فرض خاموش؛ فقط ورود خودکار Paper. انتخاب آموزش/ارزیابی زمانی مثبت می‌خواهد؛ دادهٔ ناکافی یعنی بدون محدودیت تازه. محافظ‌ها باقی می‌مانند. نتیجه سود را تضمین نمی‌کند.", color = AurumColors.TextSecondary, fontSize = 11.sp)
+                }
                 // ۱. تنظیمات ربات معامله‌گر خودکار و پایش بک‌گراند ۲۴/۷
                 SectionCard(
                     title = "🤖 تنظیمات ربات معامله‌گر و پایش بک‌گراند ۲۴/۷",
