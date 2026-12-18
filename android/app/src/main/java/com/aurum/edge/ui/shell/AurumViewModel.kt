@@ -782,6 +782,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                                 .coerceAtLeast(RiskAndCalendarEngine.MIN_REQUIRED_RISK_REWARD),
                         )
                         if (!guarded.isUsable) {
+                            traceEntry(symbol, armedReport.strategyId, armedReport.triggerInterval, armedReport.triggerBarTime, "PLAN_REJECTED", guarded.reasonsFa.joinToString("; "))
                             lastAutoFiredBarTimeByKey = lastAutoFiredBarTimeByKey + (fireKey to armedReport.triggerBarTime)
                             continue
                         }
@@ -816,7 +817,10 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                             if (!safety.allowed) {
                                 lastAutoFiredBarTimeByKey = lastAutoFiredBarTimeByKey + (fireKey to armedReport.triggerBarTime)
                                 val blockKey = "$fireKey|${armedReport.triggerBarTime}|safety"
-                                if (rejectedPlanKeys.add(blockKey)) _toast.value = safety.summaryFa
+                                if (rejectedPlanKeys.add(blockKey)) {
+                                    traceEntry(symbol, armedReport.strategyId, armedReport.triggerInterval, armedReport.triggerBarTime, "ENTRY_SAFETY", safety.summaryFa)
+                                    _toast.value = safety.summaryFa
+                                }
                                 continue
                             }
                             lastAutoFiredBarTimeByKey = lastAutoFiredBarTimeByKey + (fireKey to armedReport.triggerBarTime)
@@ -831,7 +835,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                                 now = tick.at,
                                 livePrice = tick.price,
                             )
-                            if (habits == null) continue
+                            if (habits == null) { traceEntry(symbol, armedReport.strategyId, armedReport.triggerInterval, armedReport.triggerBarTime, "HABITS_GUARD", "گارد عادت‌ها رد کرد؛ جزئیات در این مسیر ثبت نشده"); continue }
                             val gatedCalc = habits.calc
                             val tfLabel = armedReport.triggerInterval.label
                             val sniperNote = "🎯 نقطه‌زنی [تایم $tfLabel] · [${armedReport.strategyTitleFa}] · (R:R 1:${gatedCalc.riskReward} · ${armedReport.trendPhase.badgeFa})" +
@@ -1061,6 +1065,13 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
         }
     }
 
+    private fun traceEntry(symbol: String, strategy: String, interval: Interval, signalAt: Long?, stage: String, detail: String) {
+        val at = System.currentTimeMillis()
+        container.appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.aurum.edge.data.EntryDecisionTrace.record(container.appContext, at, symbol, strategy, interval.label, signalAt, stage, detail)
+        }
+    }
+
     fun openAutoTrackedTrade(
         calc: RiskCalculationResult,
         note: String = "",
@@ -1075,6 +1086,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
         // قاعدهٔ «یک معامله در هر لحظه»: هم نماد و هم استراتژی، پیش از هر تماس شبکه‌ای/هوش
         // مصنوعی سنجیده می‌شود تا هیچ لایه‌ای (نه رادار، نه گیت عصبی) نتواند بازش کند.
         container.journalStore.openTradeBlockedByFa(calc.symbol, strategyId)?.let { reason ->
+            if (automatic) traceEntry(calc.symbol, strategyId, entryInterval, signalBarTime, "OPEN_POSITION_OR_REENTRY", reason)
             _toast.value = reason
             return
         }
@@ -1176,6 +1188,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
         val now = System.currentTimeMillis()
         val normSym = V1Universe.normalize(calc.symbol)
         if (automatic && com.aurum.edge.core.MarketHours.closedFor(normSym, now)) {
+            traceEntry(normSym, strategyId, entryInterval, signalBarTime, "MARKET_CLOSED", "بازار بسته است")
             _toast.value = "⛔ بازار $normSym بسته است؛ ورود خودکار انجام نشد"
             return
         }
@@ -1186,22 +1199,22 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
         val calibration = if (automatic && container.journalStore.shardsMerged.value &&
             com.aurum.edge.data.SymbolCalibrationPreferences.enabled(container.appContext))
             com.aurum.edge.core.ProspectiveSymbolCalibration.select(trades.value.filter { it.strategyId in activeIds }, normSym, now) else null
-        if (automatic && !com.aurum.edge.core.ProspectiveSymbolCalibration.allows(calibration, strategyId, now)) {
-            _toast.value = "⛔ کالیبراسیون $normSym: ${calibration!!.strategyId} در بازهٔ ${calibration.startHourUtc} تا ${calibration.startHourUtc + 4} UTC انتخاب شده؛ Paper، نه تضمین سود."
-            return
-        }
+        // Calibration is observational here; it cannot reject a signal.
         val preferred = com.aurum.edge.core.SessionEntryPolicy.preferred(trades.value, normSym, strategyId, now)
         val calibrationNote = calibration?.let { "کالیبراسیون Paper: ${it.strategyId} ${it.startHourUtc}–${it.startHourUtc + 4} UTC · آموزش ${it.trainDays} روز · ارزیابی ${it.validationDays} روز" } ?: "کالیبراسیون فعال/دادهٔ کافی نامعلوم یا خاموش"
         val sessionNote = preferred?.let { "سشن تاریخی برتر ${it.labelFa} (${it.rSamples} نمونه؛ مشاهده‌ای)" } ?: "سشن تاریخی اختصاصی نامعلوم"
         if (signalBarTime != null && EntrySafetyGate.isSignalStale(signalBarTime, entryInterval, now)) {
+            if (automatic) traceEntry(normSym, strategyId, entryInterval, signalBarTime, "SIGNAL_STALE", "سیگنال کهنه")
             _toast.value = "⛔ سیگنال پیش از ثبت معامله کهنه شده است؛ لطفاً دوباره ارزیابی کنید"
             return
         }
         com.aurum.edge.core.ProfitRiskPolicy.planErrorFa(calc, trades.value, settings.value.accountBalance)?.let { reason ->
+            if (automatic) traceEntry(normSym, strategyId, entryInterval, signalBarTime, "PROFIT_RISK", reason)
             _toast.value = "⛔ $reason"
             return
         }
         container.journalStore.openTradeBlockedByFa(calc.symbol, strategyId)?.let { reason ->
+            if (automatic) traceEntry(normSym, strategyId, entryInterval, signalBarTime, "OPEN_POSITION_OR_REENTRY", reason)
             _toast.value = reason
             return
         }
@@ -1216,6 +1229,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
             hasOpenPosition = false,
         )
         if (sessionPlan.shouldBlockEntry) {
+            if (automatic) traceEntry(normSym, strategyId, entryInterval, signalBarTime, "SESSION_EXIT_WINDOW", sessionPlan.badgeFa)
             _toast.value = "⛔ ورود به ${calc.symbol} در این لحظه مجاز نیست — " + sessionPlan.badgeFa +
                 " · معامله باز نشد"
             return
@@ -1233,6 +1247,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
         }
         val matchedBreakdown = entryReport?.rrBreakdown
         val entryCandles = LiveQuoteFetcher.peekCachedCandles(normSym, entryInterval)
+        val dailyOpenEvidence = com.aurum.edge.core.DailyOpenEvidence.describe(entryCandles, entryInterval, now, calc.action)
         // The exact signal bar and closed history must match; no post-entry reconstruction.
         val cloudBar = matchedReport?.takeIf { report ->
             report.action == calc.action && report.triggerBarTime > 0 &&
@@ -1265,6 +1280,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
         com.aurum.edge.core.NeuralAutomaticEntryGate.blockReason(automatic, neuralEligible,
             gateState.gateControlInitialized, container.neuralEngine.state.value.isGateActive,
             hasNeuralSnapshot, neuralEvaluation)?.let { reason ->
+            if (automatic) traceEntry(normSym, strategyId, entryInterval, signalBarTime, "NEURAL_GATE", reason)
             _toast.value = "⛔ منع شبکه برای $normSym / $strategyId: $reason"
             return
         }
@@ -1278,7 +1294,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
         val ratingNote = ratingDecision.reasonFa.replace("ورود مسدود شد.", "هشدار؛ منع پیش‌بینی اعمال نشد.")
         val openedRaw = container.journalStore.openTrade(
             calc = calc,
-            note = "$effectiveNote · $cloudNote · سنجش وزنی ۱H/۴H (۴۰٪/۶۰٪): ${weightedRating?.let { String.format(Locale.US, "%.2f", it) } ?: "نامعلوم"} · $ratingNote · ${quality.textFa()} · $sessionNote · $calibrationNote".trim(' ', '·'),
+            note = "$effectiveNote · $cloudNote · سنجش وزنی ۱H/۴H (۴۰٪/۶۰٪): ${weightedRating?.let { String.format(Locale.US, "%.2f", it) } ?: "نامعلوم"} · $ratingNote · ${quality.textFa()} · $sessionNote · $calibrationNote · $dailyOpenEvidence".trim(' ', '·'),
             now = now,
             entryInterval = entryInterval,
             strategyId = strategyId,
@@ -1300,11 +1316,14 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
             ),
         )
         val opened = openedRaw ?: run {
-            _toast.value = container.journalStore.openTradeBlockedByFa(calc.symbol, strategyId)
+            val reason = container.journalStore.openTradeBlockedByFa(calc.symbol, strategyId)
                 ?: com.aurum.edge.core.ProfitRiskPolicy.planErrorFa(calc, trades.value, settings.value.accountBalance)
-                ?: "⛔ معامله باز نشد (همین لحظه روی همین نماد یا همین استراتژی معاملهٔ باز هست)"
+                ?: "علت دقیق در گارد اتمیک مشخص نیست"
+            if (automatic) traceEntry(normSym, strategyId, entryInterval, signalBarTime, "JOURNAL_REJECTED", reason)
+            _toast.value = reason
             return
         }
+        if (automatic) traceEntry(normSym, strategyId, entryInterval, signalBarTime, "OPENED", "tradeId=${opened.id}")
         val condRecords = entryReport?.conditions?.map { c ->
             com.aurum.edge.core.PaperConditionRecord(
                 name = c.titleFa,
@@ -2421,6 +2440,8 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
             // ۲. رصد هم‌زمان 15m و 5m برای ورود خودکار همه استراتژی‌ها (با شرط قطعی R:R >= 1:1.5)
             if (cfg.autoPaperTrading) {
                 val ratingCache = mutableMapOf<String, Pair<com.aurum.edge.core.TechnicalRating?, com.aurum.edge.core.TechnicalRating?>>()
+                val calibrationCache = mutableMapOf<String, com.aurum.edge.core.ProspectiveSymbolCalibration.Candidate?>()
+                val calibrationOn = com.aurum.edge.data.SymbolCalibrationPreferences.enabled(container.appContext) && container.journalStore.shardsMerged.value
                 val rankedCandidates = newlyEvaluatedDuals
                     .flatMap { it.actionableReports }
                     .filter { !com.aurum.edge.core.MarketHours.closedFor(it.symbol, decisionNow) }
@@ -2431,7 +2452,14 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                         val evidence = com.aurum.edge.core.EntryQualityEvidence.evaluate(
                             trades.value, report.symbol, report.strategyId, report.action, decisionNow, ratings.first, ratings.second,
                         )
-                        report to (report.coreTrendScore + evidence.priorityAdjustment)
+                        val calibration = if (calibrationOn) calibrationCache.getOrPut(report.symbol) {
+                            val known = BitcoinStrategyModel.entries.map { it.id }.toSet() + cfg.customStrategies.map { it.id }
+                            val active = if (!cfg.runAllStrategiesSimultaneously) setOf(cfg.selectedBitcoinStrategyId)
+                                else cfg.enabledStrategyIds.intersect(known).ifEmpty { known }
+                            com.aurum.edge.core.ProspectiveSymbolCalibration.select(trades.value.filter { it.strategyId in active }, report.symbol, decisionNow)
+                        } else null
+                        val bonus = if (calibration != null && com.aurum.edge.core.ProspectiveSymbolCalibration.allows(calibration, report.strategyId, decisionNow)) 2.0 else 0.0
+                        report to (report.coreTrendScore + evidence.priorityAdjustment + bonus)
                     }.sortedByDescending { it.second }.map { it.first }
 
                 for (report in rankedCandidates) {
@@ -2459,6 +2487,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                                 com.aurum.edge.core.TradeQuotePolicy.accepts(it) && it.at <= System.currentTimeMillis()
                             }
                             if (validQuote == null) {
+                                traceEntry(symbol, report.strategyId, report.triggerInterval, report.triggerBarTime, "QUOTE_UNAVAILABLE", "قیمت معتبر موجود نیست")
                                 _toast.value = "⚠️ ورود $symbol انجام نشد: قیمت با زمان معتبر موجود نیست."
                                 continue
                             }
@@ -2481,6 +2510,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                                 // پلن کهنه/غیرمعتبر است: با اعداد قدیمی معامله باز نمی‌شود و پیام تکراری هم ساخته نمی‌شود
                                 val rejectKey = "$fireKey|${report.triggerBarTime}"
                                 if (rejectedPlanKeys.add(rejectKey)) {
+                                    traceEntry(symbol, report.strategyId, report.triggerInterval, report.triggerBarTime, "PLAN_REJECTED", guarded.reasonsFa.joinToString("; "))
                                     _toast.value = "🛡️ ورود ${report.symbol} (${report.triggerInterval.label}) انجام نشد: " +
                                         (guarded.reasonsFa.firstOrNull() ?: "پلن نامعتبر")
                                 }
@@ -2518,6 +2548,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                                     lastAutoFiredBarTimeByKey = lastAutoFiredBarTimeByKey + (fireKey to report.triggerBarTime)
                                     val blockKey = "$fireKey|${report.triggerBarTime}|safety"
                                     if (rejectedPlanKeys.add(blockKey)) {
+                                        traceEntry(symbol, report.strategyId, report.triggerInterval, report.triggerBarTime, "ENTRY_SAFETY", safety.summaryFa)
                                         _toast.value = safety.summaryFa
                                     }
                                     continue
@@ -2532,7 +2563,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                                     now = decisionNow,
                                     livePrice = executionEntry,
                                 )
-                                if (habits == null) continue
+                                if (habits == null) { traceEntry(symbol, report.strategyId, report.triggerInterval, report.triggerBarTime, "HABITS_GUARD", "گارد عادت‌ها رد کرد؛ جزئیات در این مسیر ثبت نشده"); continue }
                                 val gatedCalc = habits.calc
                                 val tfLabel = report.triggerInterval.label
                                 val winProbPct = (neuralEval.predictedWinProb * 100.0).toInt()

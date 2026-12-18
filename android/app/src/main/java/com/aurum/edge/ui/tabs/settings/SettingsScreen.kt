@@ -222,14 +222,14 @@ fun SettingsScreen(
 
         when (subTab) {
             0 -> {
-                SectionCard(title = "کالیبراسیون عملی Paper برای هر نماد", initiallyExpanded = true) {
+                SectionCard(title = "کالیبراسیون مشاهده‌ای برای هر نماد", initiallyExpanded = true) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("انتخاب استراتژی و بازهٔ چهار ساعته UTC", color = AurumColors.TextPrimary, modifier = Modifier.weight(1f))
+                        Text("اولویت استراتژی و بازهٔ چهار ساعته UTC", color = AurumColors.TextPrimary, modifier = Modifier.weight(1f))
                         Switch(checked = symbolCalibrationEnabled, onCheckedChange = { enabled ->
                             if (com.aurum.edge.data.SymbolCalibrationPreferences.setEnabled(context, enabled)) symbolCalibrationEnabled = enabled
                         })
                     }
-                    Text("پیش‌فرض خاموش؛ فقط ورود خودکار Paper. یک معامله در هر روز برای هر ترکیب؛ حداقل ۱۲ روز آموزش و ۶ روز ارزیابی ۳۰ روز اخیر، هر دو با میانگین R مثبت. دادهٔ ناکافی یعنی بدون محدودیت تازه. این روش آماری است نه آموزش شبکه؛ محافظ‌ها باقی می‌مانند و سود تضمین نیست.", color = AurumColors.TextSecondary, fontSize = 11.sp)
+                    Text("پیش‌فرض خاموش؛ اولویت کوچک در اسکن و بدون منع ورود. یک معامله در هر روز برای هر ترکیب؛ حداقل ۱۲ روز آموزش و ۶ روز ارزیابی ۳۰ روز اخیر، هر دو با میانگین R مثبت. دادهٔ ناکافی یعنی بدون محدودیت تازه. این روش آماری است نه آموزش شبکه؛ محافظ‌ها باقی می‌مانند و سود تضمین نیست.", color = AurumColors.TextSecondary, fontSize = 11.sp)
                 }
                 // ۱. تنظیمات ربات معامله‌گر خودکار و پایش بک‌گراند ۲۴/۷
                 SectionCard(

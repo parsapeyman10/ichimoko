@@ -53,10 +53,14 @@ object DatedJournalExport {
                             .put("scope", "selected journal only, not necessarily current execution state")
                             .put("warningFa", "پیش‌نمایش صرفاً بر مبنای معاملات انتخاب‌شده در این خروجی است؛ تصمیم واقعی از کل ژورنال در لحظه ورود استفاده می‌کند. اعتبارسنجی تکراری مستقل نهایی نیست، سود تضمین نمی‌شود.")
                             .put("candidates", preview).toString(2).toByteArray(Charsets.UTF_8)); zip.closeEntry()
+                        zip.putNextEntry(ZipEntry("entry_decisions.jsonl"))
+                        val fromMs = from.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+                        val untilMs = through.plusDays(1).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+                        zip.write(EntryDecisionTrace.export(context, fromMs, untilMs).toByteArray(Charsets.UTF_8)); zip.closeEntry()
                         zip.putNextEntry(ZipEntry("scope.json"))
                         zip.write(JSONObject().put("fromUtc", from.toString()).put("throughUtcInclusive", through.toString())
                             .put("dateField", "openedAt").put("currentStrategiesOnly", currentOnly).put("tradeCount", trades.size)
-                            .put("warningsFa", "فقط معاملات با تاریخ ورود در بازه UTC؛ اطلاعات شبکه، حافظه و آرشیو خام که تاریخ و استراتژی قابل تفکیک ندارند حذف شده‌اند. اطلاعات ثبت‌نشده بازسازی نمی‌شود. فایل بدون رمز است.")
+                            .put("warningsFa", "فقط معاملات با تاریخ ورود در بازه UTC؛ اطلاعات شبکه، حافظه و آرشیو خام که تاریخ و استراتژی قابل تفکیک ندارند حذف شده‌اند. رویدادهای تصمیم بر اساس زمان رویداد UTC، برای همهٔ استراتژی‌ها هستند و محدود به فیلتر معامله نیستند؛ ثبتشان بهترین‌تلاش، محدود و ناقص است. اطلاعات ثبت‌نشده بازسازی نمی‌شود. فایل بدون رمز است.")
                             .toString(2).toByteArray()); zip.closeEntry()
                     }
                 }
