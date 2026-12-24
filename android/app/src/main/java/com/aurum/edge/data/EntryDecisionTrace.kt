@@ -22,6 +22,19 @@ object EntryDecisionTrace {
             f.appendText(row.toString() + "\n", Charsets.UTF_8)
         }
     }
+    fun summarize(jsonl: String): String {
+        val stages = sortedMapOf<String, Int>()
+        var invalid = 0
+        jsonl.lineSequence().filter { it.isNotBlank() }.forEach { line ->
+            val stage = runCatching { JSONObject(line).getString("stage") }.getOrNull()
+            if (stage.isNullOrBlank()) invalid++ else stages[stage] = (stages[stage] ?: 0) + 1
+        }
+        val counts = JSONObject()
+        stages.forEach { (stage, count) -> counts.put(stage, count) }
+        return JSONObject().put("schema", "aurum.entry.trace.summary.v1").put("eventCounts", counts)
+            .put("invalidRecords", invalid).put("warningFa", "شمارش رویداد است نه سیگنال یکتا؛ ثبت محدود و ناقص است و فقط اولین گیت طی‌شده یا گزارش‌شده را نشان می‌دهد.")
+            .toString(2)
+    }
     @Synchronized fun export(context: Context, fromMs: Long, untilMs: Long): String = buildString {
         listOf(File(context.filesDir, "entry_decisions.previous.jsonl"), file(context)).forEach { f ->
             if (f.isFile) f.forEachLine { line ->

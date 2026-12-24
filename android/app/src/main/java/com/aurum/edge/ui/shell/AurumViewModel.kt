@@ -834,8 +834,9 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                                 setupScorePct = armedReport.bookGateScorePct,
                                 now = tick.at,
                                 livePrice = tick.price,
+                                onRejected = { traceEntry(symbol, armedReport.strategyId, armedReport.triggerInterval, armedReport.triggerBarTime, "HABITS_GUARD", it) },
                             )
-                            if (habits == null) { traceEntry(symbol, armedReport.strategyId, armedReport.triggerInterval, armedReport.triggerBarTime, "HABITS_GUARD", "گارد عادت‌ها رد کرد؛ جزئیات در این مسیر ثبت نشده"); continue }
+                            if (habits == null) continue
                             val gatedCalc = habits.calc
                             val tfLabel = armedReport.triggerInterval.label
                             val sniperNote = "🎯 نقطه‌زنی [تایم $tfLabel] · [${armedReport.strategyTitleFa}] · (R:R 1:${gatedCalc.riskReward} · ${armedReport.trendPhase.badgeFa})" +
@@ -1570,6 +1571,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
         setupScorePct: Double,
         now: Long,
         livePrice: Double,
+        onRejected: (String) -> Unit = {},
     ): HabitsOutcome? {
         if (!cfg.habitsGuardEnabled) {
             val off = dummyHabitsDecision(calc)
@@ -1610,6 +1612,7 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
         _lastHabitsDecision.value = decision
 
         if (!decision.allowed) {
+            onRejected(decision.summaryFa)
             _toast.value = decision.summaryFa
             return null
         }
@@ -2472,6 +2475,20 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                     }
                     val fireKey = "${report.strategyId}|$symbol|${report.triggerInterval.label}"
                     val lastFiredBar = lastAutoFiredBarTimeByKey[fireKey] ?: 0L
+                    if (report.triggerBarTime > 0L) {
+                        val amdKey = "$fireKey|${report.triggerBarTime}|AMD_OBSERVATION"
+                        if (rejectedPlanKeys.add(amdKey)) {
+                            val bars = LiveQuoteFetcher.peekCachedCandles(symbol, report.triggerInterval)
+                            val amd = com.aurum.edge.core.DailyOpenEvidence.evaluate(bars, report.triggerInterval, decisionNow, report.action)
+                            traceEntry(symbol, report.strategyId, report.triggerInterval, report.triggerBarTime, "AMD_" + amd.status, amd.textFa)
+                        }
+                    }
+                    if (hasOpenSameStrategyTf || report.triggerBarTime <= 0L || report.triggerBarTime == lastFiredBar) {
+                        val stage = if (hasOpenSameStrategyTf) "ALREADY_OPEN" else if (report.triggerBarTime <= 0L) "SIGNAL_TIME_MISSING" else "ALREADY_FIRED"
+                        val key = "$fireKey|${report.triggerBarTime}|$stage"
+                        if (rejectedPlanKeys.add(key)) traceEntry(symbol, report.strategyId, report.triggerInterval, report.triggerBarTime, stage, "ورود در مرحله اسکن انجام نشد")
+                        continue
+                    }
                     if (!hasOpenSameStrategyTf &&
                         report.triggerBarTime > 0L && report.triggerBarTime != lastFiredBar
                     ) {
@@ -2481,6 +2498,11 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                         val rawEntry = report.suggestedEntry
                         val rawSl = report.suggestedStopLoss
                         val rawTp = report.primaryTakeProfit
+                        if (rawEntry == null || rawSl == null || rawTp == null) {
+                            val key = "$fireKey|${report.triggerBarTime}|PLAN_MISSING"
+                            if (rejectedPlanKeys.add(key)) traceEntry(symbol, report.strategyId, report.triggerInterval, report.triggerBarTime, "PLAN_MISSING", "ورود، حد یا هدف موجود نیست")
+                            continue
+                        }
                         if (rawEntry != null && rawSl != null && rawTp != null) {
                             // لنگر انداختن نقطهٔ ورود، حد ضرر و حد سود به قیمت لحظه‌ای اجرا + دالان نوسان تایم‌فریم
                             val validQuote = (latestTicks[symbol] ?: _liveTicks.value[symbol])?.takeIf {
@@ -2528,6 +2550,11 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                                 triggerInterval = report.triggerInterval,
                                 referenceAtr14 = report.triggerSnapshot?.atr14 ?: 0.0,
                             )
+                            if (calc == null || calc.riskReward < RiskAndCalendarEngine.MIN_REQUIRED_RISK_REWARD) {
+                                val key = "$fireKey|${report.triggerBarTime}|CALC_REJECTED"
+                                if (rejectedPlanKeys.add(key)) traceEntry(symbol, report.strategyId, report.triggerInterval, report.triggerBarTime, "CALC_REJECTED", "محاسبه حجم نامعتبر یا R:R پایین‌تر از حد")
+                                continue
+                            }
                             if (calc != null && calc.riskReward >= RiskAndCalendarEngine.MIN_REQUIRED_RISK_REWARD) {
                                 // 🚧 دروازهٔ ایمنی ورود: سقف پوزیشن، سقف ضرر روزانه، سشن، انقضای ماشه و
                                 // نسبت هزینه به ریسک. پیش از این هیچ‌کدام در مسیر معامله بررسی نمی‌شد.
@@ -2562,8 +2589,9 @@ class AurumViewModel(internal val container: AppContainer) : ViewModel() {
                                     setupScorePct = report.bookGateScorePct,
                                     now = decisionNow,
                                     livePrice = executionEntry,
+                                    onRejected = { traceEntry(symbol, report.strategyId, report.triggerInterval, report.triggerBarTime, "HABITS_GUARD", it) },
                                 )
-                                if (habits == null) { traceEntry(symbol, report.strategyId, report.triggerInterval, report.triggerBarTime, "HABITS_GUARD", "گارد عادت‌ها رد کرد؛ جزئیات در این مسیر ثبت نشده"); continue }
+                                if (habits == null) continue
                                 val gatedCalc = habits.calc
                                 val tfLabel = report.triggerInterval.label
                                 val winProbPct = (neuralEval.predictedWinProb * 100.0).toInt()
